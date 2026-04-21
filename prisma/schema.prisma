@@ -108,6 +108,30 @@ model Category {
   comparisons ProductComparison[]
 }
 
+model FdaDrug {
+  id               String    @id @default(uuid())
+  applNo           String
+  productNo        String
+  activeIngredient String
+  strength         String
+  dosageForm       String
+  route            String
+  teCode           String?
+  abRating         String?
+  rld              Boolean   @default(false)
+  applicant        String
+  tradeName        String?
+  marketingStatus  String
+  approvalDate     DateTime?
+  updatedAt        DateTime  @updatedAt
+
+  comparisons ProductComparison[]
+
+  @@unique([applNo, productNo])
+  @@index([activeIngredient, strength])
+  @@index([tradeName])
+}
+
 model ProductComparison {
   id                   String           @id @default(uuid())
   slug                 String           @unique
@@ -130,6 +154,30 @@ model ProductComparison {
   lastVerifiedAt       DateTime?
   flaggedOutdated      Boolean          @default(false)
   flagCount            Int              @default(0)
+
+  // Pharma identity (all nullable; non-pharma ignores)
+  activeIngredient     String?
+  strength             String?
+  dosageForm           String?
+  route                String?
+  isPrescription       Boolean?
+
+  // FDA linkage (points at generic's row; AB rating lives on FdaDrug)
+  fdaGenericDrugId     String?
+  fdaGenericDrug       FdaDrug? @relation(fields: [fdaGenericDrugId], references: [id])
+
+  // Outbound affiliate URLs
+  goodRxUrl            String?
+  costPlusUrl          String?
+  amazonPharmacyUrl    String?
+
+  // Manually-curated savings range
+  typicalSavingsPctMin Int?
+  typicalSavingsPctMax Int?
+
+  // Freeform allergen/ingredient notes
+  allergenNotes        String?
+
   searchVector         Unsupported("tsvector")?
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
