@@ -4,7 +4,9 @@
  * Usage:
  *   npx tsx prisma/import-orange-book.ts <path-to-products.txt>
  *
- * Idempotent — safe to re-run monthly. Upserts on (applNo, productNo).
+ * Safe to re-run monthly — upserts on (applNo, productNo). Note: every row's
+ * `updatedAt` is refreshed on each run regardless of whether field values
+ * actually changed.
  */
 import { readFileSync } from "node:fs";
 import { PrismaClient } from "@prisma/client";
@@ -55,27 +57,29 @@ async function main() {
 
   let inserted = 0;
   let updated = 0;
-  let skipped = 0;
+  let malformed = 0;
+  let failed = 0;
   let batch: ReturnType<typeof parseOrangeBookRow>[] = [];
 
   async function flush() {
     const valid = batch.filter((r): r is NonNullable<typeof r> => r !== null);
     for (const rec of valid) {
       try {
-        const existing = await prisma.fdaDrug.findUnique({
-          where: { applNo_productNo: { applNo: rec.applNo, productNo: rec.productNo } },
-          select: { id: true },
-        });
-        await prisma.fdaDrug.upsert({
+        const result = await prisma.fdaDrug.upsert({
           where: { applNo_productNo: { applNo: rec.applNo, productNo: rec.productNo } },
           create: rec,
           update: rec,
         });
-        if (existing) updated++;
-        else inserted++;
+        // Created rows have createdAt === updatedAt (both DB-assigned at the
+        // same instant). Updated rows have updatedAt > createdAt.
+        if (result.createdAt.getTime() === result.updatedAt.getTime()) {
+          inserted++;
+        } else {
+          updated++;
+        }
       } catch (err) {
         console.error(`Failed to upsert ${rec.applNo}/${rec.productNo}: ${(err as Error).message}`);
-        skipped++;
+        failed++;
       }
     }
     batch = [];
@@ -85,7 +89,7 @@ async function main() {
     const parsed = parseOrangeBookRow(lines[i]);
     if (parsed === null) {
       console.warn(`line ${i + 1}: skipped (malformed row)`);
-      skipped++;
+      malformed++;
       continue;
     }
     batch.push(parsed);
@@ -93,8 +97,9 @@ async function main() {
   }
   if (batch.length) await flush();
 
+  const total = inserted + updated + malformed + failed;
   console.log(
-    `Import complete: ${inserted} inserted, ${updated} updated, ${skipped} skipped, ${inserted + updated + skipped} total processed`,
+    `Import complete: ${inserted} inserted, ${updated} updated, ${malformed} malformed, ${failed} failed, ${total} total processed`,
   );
   await prisma.$disconnect();
 }

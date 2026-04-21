@@ -123,6 +123,7 @@ model FdaDrug {
   tradeName        String?
   marketingStatus  String
   approvalDate     DateTime?
+  createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
   comparisons ProductComparison[]
