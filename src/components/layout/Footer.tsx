@@ -6,6 +6,7 @@ export function Footer() {
   const links = [
     { label: "About Us", href: "/about" },
     { label: "Contribute", href: "/submit" },
+    { label: "Report a problem", href: "mailto:andrew@genericornot.com?subject=GenericOrNot%20feedback" },
     { label: "Privacy Policy", href: "/privacy" },
     { label: "Terms of Service", href: "/terms" },
   ];

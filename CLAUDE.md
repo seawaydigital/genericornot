@@ -13,11 +13,9 @@ Community-driven website where users look up, vote on, and contribute evidence a
 - **Framework:** Next.js 16.2.2 (App Router) with TypeScript
 - **Database:** Neon PostgreSQL (serverless, free tier, project "GenericOrNot", US East 2 Ohio)
 - **ORM:** Prisma v7 (uses `@prisma/adapter-neon` driver adapter, config in `prisma.config.ts`)
-- **Auth:** NextAuth.js v4 with Google OAuth + Facebook OAuth + Microsoft (Azure AD) OAuth + Email Magic Link (Resend) + @auth/prisma-adapter v2
+- **Auth:** NextAuth.js v4 with Google OAuth + Facebook OAuth + @auth/prisma-adapter v2
 - **Styling:** Tailwind CSS v4
-- **Image Storage:** Cloudflare R2 (S3-compatible, zero egress) — configured but not yet active
 - **Brand Logos:** logo.dev API (free tier 500K req/month, token in `NEXT_PUBLIC_LOGO_DEV_TOKEN`)
-- **Email:** Resend API for magic link emails (free tier 3K/month) — may switch to Google Workspace SMTP
 - **Hosting:** Vercel (auto-deploys from GitHub master branch)
 - **Testing:** Vitest 4.1.2 + React Testing Library + happy-dom (349 tests passing)
 - **Search:** PostgreSQL full-text search (tsvector + trigram) — migration applied, 100 rows indexed. Falls back to Prisma `contains` if tsvector unavailable.
@@ -39,18 +37,16 @@ Community-driven website where users look up, vote on, and contribute evidence a
 src/
   app/                    # Next.js App Router pages and API routes
     api/
-      auth/[...nextauth]/ # Auth endpoints (Google + Email)
+      auth/[...nextauth]/ # Auth endpoints (Google + Facebook OAuth)
       votes/              # Vote API (cast/change vote, recompute verdict)
       comparisons/        # Comparison CRUD (GET list/single, POST create)
       comparisons/[slug]/flag/ # Flag comparison as outdated
       evidence/           # Evidence submission (GET/POST)
       search/             # Search API
       admin/              # Admin actions (approve/reject pending submissions)
-      upload/             # Image upload to R2
       categories/         # GET categories list
     auth/
-      signin/             # Custom sign-in page (Google + Email magic link)
-      verify/             # "Check your email" page after magic link sent
+      signin/             # Custom sign-in page (Google + Facebook)
     compare/[slug]/       # Comparison detail page (2-column: BrandHero + sidebar)
     categories/           # Category index page
     categories/[slug]/    # Category browsing with filters
@@ -81,11 +77,10 @@ src/
     ui/                   # Badge, Button, Card, ProductIcon, Skeleton
   lib/
     db.ts                 # Prisma client singleton (PrismaNeon adapter)
-    auth.ts               # NextAuth config (Google + Facebook + AzureAD + Email providers, all conditional on env vars, JWT, Prisma adapter)
+    auth.ts               # NextAuth config (Google + Facebook providers, conditional on env vars, JWT, Prisma adapter)
     verdict.ts            # Verdict computation (pure function) + savings calculation
     search.ts             # Search: tsvector full-text with trigram fallback → Prisma contains fallback
     slug.ts               # Slug generation with collision handling
-    upload.ts             # R2 image upload (validate + upload)
     rate-limit.ts         # Rate limiting (in-memory sliding window, per API route)
     admin.ts              # requireAdmin() helper
     seo.ts                # SEO metadata helpers (brand-first titles, JSON-LD)
@@ -107,9 +102,9 @@ src/
 - **ProductComparison** — central entity with generic + name brand details, verdict, confidence, status, lastVerifiedAt, flaggedOutdated, flagCount, searchVector (tsvector)
 - **Vote** — one per user per comparison (upsert), triggers verdict recomputation
 - **Evidence** — user-submitted proof with confidence tier (CONFIRMED/COMMUNITY/UNVERIFIED)
-- **User** — Google/Facebook/Microsoft OAuth or Email magic link, auto-generated username, USER or ADMIN role. Same email across providers = same account (allowDangerousEmailAccountLinking: true on all providers)
+- **User** — Google or Facebook OAuth, auto-generated username, USER or ADMIN role. Same email across providers = same account (allowDangerousEmailAccountLinking: true on all providers)
 - **Category** — flat list with emoji icons and comparison counts (8 categories)
-- **Account/Session/VerificationToken** — NextAuth adapter tables (VerificationToken used for email magic links)
+- **Account/Session/VerificationToken** — NextAuth adapter tables
 
 ## Core Business Logic
 
@@ -141,13 +136,10 @@ Sign-in buttons appear/hide automatically based on which providers are active.
 Configured providers in `src/lib/auth.ts`:
 1. **Google OAuth** — `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` — ✅ LIVE
 2. **Facebook OAuth** — `FACEBOOK_CLIENT_ID` + `FACEBOOK_CLIENT_SECRET` — ✅ LIVE (app published in Meta developer portal)
-3. **Microsoft OAuth** — `AZURE_AD_CLIENT_ID` + `AZURE_AD_CLIENT_SECRET` + `AZURE_AD_TENANT_ID` (default: `common`) — ⏳ Code ready, env vars not yet set (Azure tenant setup pending)
-4. **Email Magic Link** — `RESEND_API_KEY` + `EMAIL_FROM` — ⏳ Not yet set up (needs Resend account + domain verification)
 
-All OAuth providers use `allowDangerousEmailAccountLinking: true` — same email across providers = same account, no duplicates.
+Both providers use `allowDangerousEmailAccountLinking: true` — same email across providers = same account, no duplicates.
 
 Custom sign-in page at `/auth/signin` (server component passes available provider IDs to `SignInForm` client component).
-Verify page at `/auth/verify` for email magic links.
 Sign-in links throughout the app point to `/auth/signin` (not `/api/auth/signin`).
 
 ## CSS Design System (`src/app/globals.css`)
@@ -200,7 +192,7 @@ Point your local `.env` `DATABASE_URL` at the target database (prod or dev) befo
 - **Light editorial theme** — navy (#0d1b4a) primary accent, warm off-white background, DM Sans + Instrument Serif
 - **2-column comparison page** — main content (2/3) + sticky sidebar (1/3) on desktop, stacks on mobile
 - **Custom sign-in page** — `/auth/signin` split into server page + `SignInForm` client component; buttons auto-show based on registered providers
-- **Multi-provider auth** — Google + Facebook active; Microsoft code ready (needs Azure env vars); email magic link code ready (needs Resend env vars)
+- **Auth providers** — Google + Facebook only (Microsoft and email magic link were considered and dropped 2026-04-16)
 - **Account linking** — `allowDangerousEmailAccountLinking: true` on all providers; same email = one account regardless of sign-in method
 
 ## Implementation Status
@@ -209,7 +201,7 @@ All phases COMPLETE. Site is live at genericornot.com.
 
 ### Completed Features
 - Full CRUD: comparisons, votes, evidence, categories
-- Google OAuth + Email Magic Link authentication
+- Google OAuth + Facebook OAuth authentication
 - Brand-first UI with logo.dev integration
 - SEO (sitemap, robots.txt, JSON-LD, OpenGraph)
 - Rate limiting on all mutation endpoints
@@ -231,11 +223,7 @@ See `.env.example` for required variables:
 - `NEXTAUTH_URL` — `https://genericornot.com` (no trailing slash, no www) ✅
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` — Google OAuth (set in Vercel, Google Cloud project "Generic Or Not") ✅
 - `FACEBOOK_CLIENT_ID` / `FACEBOOK_CLIENT_SECRET` — Facebook OAuth (Meta app "Generic or Not", App ID 1875911233106909) ✅
-- `AZURE_AD_CLIENT_ID` / `AZURE_AD_CLIENT_SECRET` / `AZURE_AD_TENANT_ID` — Microsoft OAuth (⏳ not yet set — Azure tenant setup needed)
-- `RESEND_API_KEY` — Resend API for email magic links (⏳ not yet set — need resend.com account + domain verification)
-- `EMAIL_FROM` — Sender for magic link emails (`GenericOrNot <noreply@genericornot.com>`)
 - `NEXT_PUBLIC_LOGO_DEV_TOKEN` — logo.dev publishable API key (set in .env and Vercel) ✅
-- `R2_*` — Cloudflare R2 credentials (⏳ not yet set — dead code, activate or delete)
 
 ## Deployment
 
@@ -251,17 +239,15 @@ See `.env.example` for required variables:
 
 ## What's NOT Yet Set Up
 
-- [ ] **Microsoft OAuth** — Code in `src/lib/auth.ts` is ready. Needs Azure AD tenant + app registration. Set `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET`, `AZURE_AD_TENANT_ID=common` in Vercel. Azure setup blocked by account type (no subscription); try signing into portal.azure.com with a personal Microsoft account instead.
-- [ ] **Email magic link provisioning** — Code ready, provider conditional on env vars. Need: resend.com account, verify genericornot.com domain in Porkbun DNS, add `RESEND_API_KEY` + `EMAIL_FROM` to Vercel.
-- [ ] **Cloudflare R2** — Image upload API exists (`src/app/api/upload/`, `src/lib/upload.ts`) but no UI wires to it and R2 credentials not set. Recommend deleting dead code unless product photos are a priority.
 - [ ] **Error tracking** — No Sentry. Route-level (`src/app/error.tsx`) and root (`src/app/global-error.tsx`) error boundaries exist as safety nets.
+- [ ] **Search Console / Bing Webmaster Tools** — Sitemap exists at `/sitemap.xml` but not yet submitted to Google Search Console or Bing Webmaster Tools.
 - [ ] **Facebook app icon** — Meta developer portal requires 1024×1024 icon for app store listing (not blocking functionality).
 
 ## What's DONE (recently completed)
 
+- [x] **Pre-launch cleanup (2026-04-16)** — Dropped Microsoft (AzureAD) provider, Resend email magic link, and Cloudflare R2 image upload (all dead code). Removed `@aws-sdk/client-s3`, `resend`, `nodemailer`, `@types/nodemailer` deps. Added "Report a problem" mailto link in footer pointing to andrew@genericornot.com.
 - [x] **Google OAuth fixed and live** — Root cause was www/non-www domain mismatch (Vercel was redirecting genericornot.com → www; flipped so www → genericornot.com). Google Cloud redirect URI: `https://genericornot.com/api/auth/callback/google`
 - [x] **Facebook OAuth live** — Meta app "Generic or Not" created, published, credentials in Vercel. Callback: `https://genericornot.com/api/auth/callback/facebook`
-- [x] **Microsoft OAuth code added** — `AzureADProvider` wired in auth.ts + Microsoft button in sign-in form; awaiting Azure env vars
 - [x] **Full-text search migration applied** — 100 rows indexed with tsvector + trigram; auto-update trigger active for new rows; `apply-search-migration.ts` rewritten to handle dollar-quoted SQL
 - [x] **Admin promoted** — andrew@seawaydigital.ca → ADMIN (username: andrew-austin-468)
 - [x] **Vercel domain fixed** — genericornot.com = Production; www = 308 redirect

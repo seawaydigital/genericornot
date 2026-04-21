@@ -1,68 +1,19 @@
 "use client";
 
-import { useState } from "react";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
 
 type Props = {
   /**
-   * IDs of providers registered in `authOptions`. Known OAuth IDs:
-   * "google", "facebook", "apple", "github", "twitter", "azure-ad", etc.
-   * Special: "email" for the magic link provider.
-   *
-   * Each OAuth button is rendered only if its id is present here, so adding
-   * a new provider in `src/lib/auth.ts` is enough to make its button appear.
+   * IDs of providers registered in `authOptions`. Currently: "google", "facebook".
+   * Add a new button block below when registering more providers in `src/lib/auth.ts`.
    */
   availableProviders: string[];
 };
 
 export function SignInForm({ availableProviders }: Props) {
-  const [email, setEmail] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const [emailSent, setEmailSent] = useState(false);
-
   const has = (id: string) => availableProviders.includes(id);
-  const emailEnabled = has("email");
-  const hasAnyOAuth =
-    has("google") ||
-    has("facebook") ||
-    has("azure-ad") ||
-    has("apple") ||
-    has("github") ||
-    has("twitter");
-
-  async function handleEmailSignIn(e: React.FormEvent) {
-    e.preventDefault();
-    if (!email.trim()) return;
-    setIsLoading(true);
-    await signIn("email", { email: email.trim(), redirect: false });
-    setEmailSent(true);
-    setIsLoading(false);
-  }
-
-  if (emailSent) {
-    return (
-      <div className="min-h-[70vh] flex items-center justify-center px-4">
-        <div className="max-w-sm w-full text-center space-y-6">
-          <div className="text-4xl">&#9993;</div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Check your email</h1>
-          <p className="text-gray-500 text-sm leading-relaxed">
-            We sent a sign-in link to <strong className="text-gray-700">{email}</strong>.
-            Click the link in the email to sign in.
-          </p>
-          <p className="text-gray-400 text-xs">
-            Didn&apos;t get it? Check your spam folder, or{" "}
-            <button
-              onClick={() => setEmailSent(false)}
-              className="text-[#0d1b4a] hover:underline font-medium"
-            >
-              try again
-            </button>.
-          </p>
-        </div>
-      </div>
-    );
-  }
+  const hasAnyProvider = has("google") || has("facebook");
 
   return (
     <div className="min-h-[70vh] flex items-center justify-center px-4">
@@ -79,7 +30,7 @@ export function SignInForm({ availableProviders }: Props) {
         </div>
 
         {/* If no auth is configured at all, surface a helpful message */}
-        {!hasAnyOAuth && !emailEnabled && (
+        {!hasAnyProvider && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             Sign-in is temporarily unavailable. Please check back soon.
           </div>
@@ -102,34 +53,6 @@ export function SignInForm({ availableProviders }: Props) {
             </button>
           )}
 
-          {has("azure-ad") && (
-            <button
-              onClick={() => signIn("azure-ad", { callbackUrl: "/" })}
-              className="w-full flex items-center justify-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-700 shadow-sm transition-all duration-200 hover:bg-gray-50 hover:border-gray-300"
-            >
-              <svg className="w-5 h-5" viewBox="0 0 23 23" aria-hidden="true">
-                <path fill="#f3f3f3" d="M0 0h23v23H0z"/>
-                <path fill="#f35325" d="M1 1h10v10H1z"/>
-                <path fill="#81bc06" d="M12 1h10v10H12z"/>
-                <path fill="#05a6f0" d="M1 12h10v10H1z"/>
-                <path fill="#ffba08" d="M12 12h10v10H12z"/>
-              </svg>
-              Continue with Microsoft
-            </button>
-          )}
-
-          {has("apple") && (
-            <button
-              onClick={() => signIn("apple", { callbackUrl: "/" })}
-              className="w-full flex items-center justify-center gap-3 rounded-xl bg-black px-4 py-3 text-sm font-medium text-white shadow-sm transition-all duration-200 hover:bg-gray-900"
-            >
-              <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
-                <path d="M17.05 20.28c-.98.95-2.05.88-3.08.4-1.09-.5-2.08-.48-3.24 0-1.44.62-2.2.44-3.06-.4C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09l.01-.01zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"/>
-              </svg>
-              Continue with Apple
-            </button>
-          )}
-
           {has("facebook") && (
             <button
               onClick={() => signIn("facebook", { callbackUrl: "/" })}
@@ -141,69 +64,7 @@ export function SignInForm({ availableProviders }: Props) {
               Continue with Facebook
             </button>
           )}
-
-          {has("github") && (
-            <button
-              onClick={() => signIn("github", { callbackUrl: "/" })}
-              className="w-full flex items-center justify-center gap-3 rounded-xl bg-gray-900 px-4 py-3 text-sm font-medium text-white shadow-sm transition-all duration-200 hover:bg-gray-800"
-            >
-              <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
-                <path d="M12 .3a12 12 0 00-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.9 2.9 1.3 3.6 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 016 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1.2.9 2.3v3.3c0 .3.2.7.8.6A12 12 0 0012 .3"/>
-              </svg>
-              Continue with GitHub
-            </button>
-          )}
-
-          {has("twitter") && (
-            <button
-              onClick={() => signIn("twitter", { callbackUrl: "/" })}
-              className="w-full flex items-center justify-center gap-3 rounded-xl bg-black px-4 py-3 text-sm font-medium text-white shadow-sm transition-all duration-200 hover:bg-gray-900"
-            >
-              <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
-                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
-              </svg>
-              Continue with X
-            </button>
-          )}
         </div>
-
-        {/* Email Magic Link — rendered last as a fallback */}
-        {emailEnabled && (
-          <>
-            {hasAnyOAuth && (
-              <div className="flex items-center gap-4">
-                <div className="flex-1 h-px bg-gray-200" />
-                <span className="text-xs text-gray-400 uppercase tracking-wider">or</span>
-                <div className="flex-1 h-px bg-gray-200" />
-              </div>
-            )}
-
-            <form onSubmit={handleEmailSignIn} className="space-y-4">
-              <div>
-                <label htmlFor="email" className="block text-sm font-medium text-gray-600 mb-1.5">
-                  Email address
-                </label>
-                <input
-                  id="email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:border-[#0d1b4a]/30 focus:ring-2 focus:ring-[#0d1b4a]/10 transition-all duration-200"
-                  disabled={isLoading}
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={isLoading || !email.trim()}
-                className="w-full rounded-xl bg-gradient-to-b from-[#0d1b4a] to-[#162d6b] px-4 py-3 text-sm font-medium text-white shadow-sm transition-all duration-200 hover:shadow-md hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {isLoading ? "Sending link..." : "Send magic link"}
-              </button>
-            </form>
-          </>
-        )}
 
         {/* Footer */}
         <p className="text-center text-xs text-gray-400 leading-relaxed">

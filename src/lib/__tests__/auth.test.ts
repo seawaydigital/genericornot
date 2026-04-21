@@ -37,11 +37,11 @@ describe("Auth configuration", () => {
     expect(authOptions.session?.strategy).toBe("jwt");
   });
 
-  it("does not register email provider without RESEND_API_KEY", () => {
-    // RESEND_API_KEY is intentionally not set in test env
-    const emailProvider = authOptions.providers.find(
-      (p) => (p as { id: string }).id === "email"
+  it("does not register Facebook provider without FACEBOOK_CLIENT_ID", () => {
+    // FACEBOOK_CLIENT_ID is intentionally not set in test env
+    const facebookProvider = authOptions.providers.find(
+      (p) => (p as { id: string }).id === "facebook"
     );
-    expect(emailProvider).toBeUndefined();
+    expect(facebookProvider).toBeUndefined();
   });
 });
