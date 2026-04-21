@@ -52,7 +52,7 @@ export function parseOrangeBookRow(
   line: string,
   header: readonly string[] = ORANGE_BOOK_HEADER,
 ): FdaDrugRecord | null {
-  const parts = line.split("|").map((s) => s.trim());
+  const parts = line.split("~").map((s) => s.trim());
   if (parts.length !== header.length) return null;
 
   const [
