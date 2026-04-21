@@ -7,7 +7,10 @@ export default defineConfig({
   test: {
     environment: "happy-dom",
     setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/__tests__/**/*.test.{ts,tsx}"],
+    include: [
+      "src/**/__tests__/**/*.test.{ts,tsx}",
+      "prisma/**/__tests__/**/*.test.ts",
+    ],
   },
   resolve: {
     alias: {
