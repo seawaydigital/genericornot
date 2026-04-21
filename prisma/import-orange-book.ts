@@ -9,7 +9,7 @@
  * actually changed.
  */
 import { readFileSync } from "node:fs";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { PrismaNeon } from "@prisma/adapter-neon";
 import { ORANGE_BOOK_HEADER, parseOrangeBookRow } from "./orange-book-parser";
 
@@ -65,21 +65,29 @@ async function main() {
     const valid = batch.filter((r): r is NonNullable<typeof r> => r !== null);
     for (const rec of valid) {
       try {
-        const result = await prisma.fdaDrug.upsert({
-          where: { applNo_productNo: { applNo: rec.applNo, productNo: rec.productNo } },
-          create: rec,
-          update: rec,
-        });
-        // Created rows have createdAt === updatedAt (both DB-assigned at the
-        // same instant). Updated rows have updatedAt > createdAt.
-        if (result.createdAt.getTime() === result.updatedAt.getTime()) {
-          inserted++;
+        await prisma.fdaDrug.create({ data: rec });
+        inserted++;
+      } catch (e) {
+        // P2002 = unique constraint violation → row already exists, update instead
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+          try {
+            await prisma.fdaDrug.update({
+              where: { applNo_productNo: { applNo: rec.applNo, productNo: rec.productNo } },
+              data: rec,
+            });
+            updated++;
+          } catch (updateErr) {
+            console.error(
+              `Failed to update ${rec.applNo}/${rec.productNo}: ${updateErr instanceof Error ? updateErr.message : updateErr}`,
+            );
+            failed++;
+          }
         } else {
-          updated++;
+          console.error(
+            `Failed to upsert row ${rec.applNo}/${rec.productNo}: ${e instanceof Error ? e.message : e}`,
+          );
+          failed++;
         }
-      } catch (err) {
-        console.error(`Failed to upsert ${rec.applNo}/${rec.productNo}: ${(err as Error).message}`);
-        failed++;
       }
     }
     batch = [];
