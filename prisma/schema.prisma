@@ -45,6 +45,26 @@ enum EvidenceConfidence {
   UNVERIFIED
 }
 
+/// How we know whether the generic is actually the same as the brand.
+///
+/// This is the page's primary answer and is sourced, not voted on. Tiers are
+/// ordered by strength of evidence: a regulator's determination beats a
+/// formulation match, which beats a shared production line.
+enum EquivalenceBasis {
+  /// FDA rates the generic bioequivalent to the brand (Orange Book AB rating).
+  REGULATORY_BIOEQUIVALENT
+  /// Same active ingredient at the same strength and dosage form.
+  IDENTICAL_FORMULATION
+  /// Same measurable specification (e.g. both rated MERV 8).
+  SPEC_MATCH
+  /// Documented shared manufacturer or production facility.
+  SAME_MANUFACTURER
+  /// Sourced evidence that these are NOT equivalent products.
+  DIFFERS
+  /// Nothing sourced yet. No equivalence claim is displayed.
+  UNVERIFIED
+}
+
 model User {
   id        String   @id @default(uuid())
   username  String   @unique
@@ -126,7 +146,8 @@ model FdaDrug {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  comparisons ProductComparison[]
+  // No relation to ProductComparison: comparisons resolve FdaDrug rows by
+  // normalised activeIngredient, matching many rows per comparison.
 
   @@unique([applNo, productNo])
   @@index([activeIngredient, strength])
@@ -156,16 +177,30 @@ model ProductComparison {
   flaggedOutdated      Boolean          @default(false)
   flagCount            Int              @default(0)
 
-  // Pharma identity (all nullable; non-pharma ignores)
+  // Pharma identity (all nullable; non-pharma ignores).
+  // activeIngredient is the join key to FdaDrug: a comparison is a
+  // brand<->molecule pair, so it resolves MANY FdaDrug rows (every strength,
+  // form, and applicant), not one. That is why there is no FK here.
   activeIngredient     String?
   strength             String?
   dosageForm           String?
   route                String?
   isPrescription       Boolean?
 
-  // FDA linkage (points at generic's row; AB rating lives on FdaDrug)
-  fdaGenericDrugId     String?
-  fdaGenericDrug       FdaDrug? @relation(fields: [fdaGenericDrugId], references: [id])
+  // Equivalence answer — the page's primary content.
+  // For pharma this is derived from FdaDrug rows at read time and this stored
+  // value is ignored; for everything else it is manually asserted here.
+  // Deriving rather than caching means the monthly FDA refresh needs no
+  // invalidation pass.
+  equivalenceBasis     EquivalenceBasis @default(UNVERIFIED)
+  equivalenceSource    String?
+  equivalenceSourceUrl String?
+  equivalenceCheckedAt DateTime?
+
+  // Shown where an AB rating alone is not the whole answer — narrow
+  // therapeutic index drugs, where substitution is clinically contested even
+  // between bioequivalent products.
+  clinicalCaution      String?
 
   // Outbound affiliate URLs
   goodRxUrl            String?
@@ -192,6 +227,7 @@ model ProductComparison {
   @@index([categoryId])
   @@index([verdict])
   @@index([totalVotes(sort: Desc)])
+  @@index([activeIngredient])
 }
 
 model Vote {
