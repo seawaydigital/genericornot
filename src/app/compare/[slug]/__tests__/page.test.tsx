@@ -55,13 +55,144 @@ function comparisonWithStaleCounter(overrides: Record<string, unknown> = {}) {
     category: { name: "Grocery", icon: "\u{1F6D2}", slug: "grocery" },
     evidence: [],
     votes: [],
+    activeIngredient: null,
+    strength: null,
+    dosageForm: null,
+    route: null,
+    isPrescription: null,
+    equivalenceBasis: "UNVERIFIED",
+    equivalenceSource: null,
+    equivalenceSourceUrl: null,
+    clinicalCaution: null,
     ...overrides,
   };
 }
 
+function fdaRow(overrides: Record<string, unknown> = {}) {
+  return {
+    activeIngredient: "ATORVASTATIN CALCIUM",
+    strength: "10MG",
+    dosageForm: "TABLET",
+    route: "ORAL",
+    teCode: "AB",
+    abRating: "AB",
+    rld: false,
+    applicant: "TEVA",
+    tradeName: null,
+    marketingStatus: "Prescription",
+    ...overrides,
+  };
+}
+
+describe("ComparisonPage equivalence answer", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prismaMock.fdaDrug.findMany.mockResolvedValue([] as never);
+  });
+
+  async function renderPage(slug = "kirkland-tuna-vs-bumble-bee-tuna") {
+    const jsx = await ComparisonPage({ params: Promise.resolve({ slug }) });
+    return render(jsx);
+  }
+
+  it("leads with the FDA answer for a drug with rated generics", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      comparisonWithStaleCounter({
+        nameBrand: "Lipitor",
+        activeIngredient: "ATORVASTATIN CALCIUM",
+        isPrescription: true,
+      }) as never
+    );
+    prismaMock.fdaDrug.findMany.mockResolvedValue([fdaRow()] as never);
+
+    const { container } = await renderPage();
+
+    expect(container.textContent).toMatch(/FDA rates these as bioequivalent/i);
+  });
+
+  it("warns on a narrow therapeutic index drug even though it is AB-rated", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      comparisonWithStaleCounter({
+        nameBrand: "Synthroid",
+        activeIngredient: "LEVOTHYROXINE SODIUM",
+        isPrescription: true,
+      }) as never
+    );
+    prismaMock.fdaDrug.findMany.mockResolvedValue([
+      fdaRow({ activeIngredient: "LEVOTHYROXINE SODIUM", applicant: "MYLAN" }),
+    ] as never);
+
+    const { container } = await renderPage();
+
+    expect(container.textContent).toMatch(/narrow therapeutic index/i);
+    expect(container.textContent).toMatch(/before you switch/i);
+  });
+
+  it("disclaims medical advice on drug pages", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      comparisonWithStaleCounter({
+        activeIngredient: "ATORVASTATIN CALCIUM",
+        isPrescription: true,
+      }) as never
+    );
+
+    const { container } = await renderPage();
+
+    expect(container.textContent).toMatch(/not medical advice/i);
+  });
+
+  it("does not disclaim medical advice on a non-drug comparison", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      comparisonWithStaleCounter() as never
+    );
+
+    const { container } = await renderPage();
+
+    expect(container.textContent).not.toMatch(/not medical advice/i);
+  });
+
+  it("renders a non-pharma comparison without claiming an answer", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      comparisonWithStaleCounter() as never
+    );
+
+    const { container } = await renderPage();
+
+    expect(container.textContent).toMatch(/haven't verified/i);
+  });
+
+  it("looks up FDA rows by active ingredient, not by a foreign key", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      comparisonWithStaleCounter({
+        activeIngredient: "ATORVASTATIN CALCIUM",
+        isPrescription: true,
+      }) as never
+    );
+
+    await renderPage();
+
+    expect(prismaMock.fdaDrug.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ activeIngredient: "ATORVASTATIN CALCIUM" }),
+      })
+    );
+  });
+
+  it("does not query FDA data for a comparison with no active ingredient", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      comparisonWithStaleCounter() as never
+    );
+
+    await renderPage();
+
+    expect(prismaMock.fdaDrug.findMany).not.toHaveBeenCalled();
+  });
+});
+
 describe("ComparisonPage vote integrity", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prismaMock.fdaDrug.findMany.mockResolvedValue([] as never);
   });
 
   it("does not display vote counts synthesised from the verdict", async () => {

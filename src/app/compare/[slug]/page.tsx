@@ -4,7 +4,10 @@ import { getServerSession } from "next-auth";
 import { prisma } from "@/lib/db";
 import { authOptions } from "@/lib/auth";
 import { computeSavings, computeVerdict, tallyVotes } from "@/lib/verdict";
+import { resolveEquivalence } from "@/lib/equivalence";
 import { getComparisonMetadata, getComparisonJsonLd } from "@/lib/seo";
+import { EquivalenceSignal } from "@/components/comparison/EquivalenceSignal";
+import { ClinicalCaution, MedicalDisclaimer } from "@/components/comparison/ClinicalCaution";
 import { BrandHero } from "@/components/comparison/BrandHero";
 import { GenericAlternative } from "@/components/comparison/GenericAlternative";
 import { QuickFacts } from "@/components/comparison/QuickFacts";
@@ -37,6 +40,40 @@ async function getComparison(slug: string) {
     return comparison;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Fetch every FDA row for this molecule.
+ *
+ * Matched on activeIngredient rather than a foreign key, because a comparison
+ * is a brand<->molecule pair: "is atorvastatin the same as Lipitor" covers
+ * every strength, form, and manufacturer at once. Reading through instead of
+ * caching an AB rating means the monthly Orange Book refresh needs no
+ * invalidation pass.
+ */
+async function getFdaDrugs(activeIngredient: string | null) {
+  if (!activeIngredient) return [];
+
+  try {
+    return await prisma.fdaDrug.findMany({
+      where: { activeIngredient },
+      select: {
+        activeIngredient: true,
+        strength: true,
+        dosageForm: true,
+        route: true,
+        teCode: true,
+        abRating: true,
+        rld: true,
+        applicant: true,
+        tradeName: true,
+        marketingStatus: true,
+      },
+    });
+  } catch {
+    // A missing equivalence signal is a degraded page, not a broken one.
+    return [];
   }
 }
 
@@ -80,6 +117,12 @@ export default async function ComparisonPage({ params }: PageProps) {
   // drift from the rows, the rows win.
   const voteCounts = tallyVotes(comparison.votes);
   const live = computeVerdict(voteCounts);
+
+  // Layer 1: the sourced answer. Available with zero votes, which is what lets
+  // a freshly generated page be worth landing on.
+  const fdaDrugs = await getFdaDrugs(comparison.activeIngredient);
+  const equivalence = resolveEquivalence(comparison, fdaDrugs);
+  const isPharma = comparison.activeIngredient !== null;
 
   const session = await getServerSession(authOptions);
   let userVote: string | null = null;
@@ -127,6 +170,11 @@ export default async function ComparisonPage({ params }: PageProps) {
         <div className="lg:grid lg:grid-cols-3 lg:gap-8">
           {/* Main content */}
           <div className="lg:col-span-2 space-y-8">
+            {/* The answer — sourced, and available without any votes */}
+            <EquivalenceSignal result={equivalence} />
+
+            <ClinicalCaution caution={equivalence.caution} />
+
             {/* Brand hero */}
             <BrandHero
               nameBrandProductName={comparison.nameBrandProductName}
@@ -173,6 +221,8 @@ export default async function ComparisonPage({ params }: PageProps) {
 
             {/* Evidence submission form */}
             <EvidenceForm comparisonId={comparison.id} />
+
+            {isPharma && <MedicalDisclaimer />}
           </div>
 
           {/* Sidebar */}
