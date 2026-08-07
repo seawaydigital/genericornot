@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { getServerSession } from "next-auth";
 import { prisma } from "@/lib/db";
 import { authOptions } from "@/lib/auth";
-import { computeSavings } from "@/lib/verdict";
+import { computeSavings, computeVerdict, tallyVotes } from "@/lib/verdict";
 import { getComparisonMetadata, getComparisonJsonLd } from "@/lib/seo";
 import { BrandHero } from "@/components/comparison/BrandHero";
 import { GenericAlternative } from "@/components/comparison/GenericAlternative";
@@ -48,10 +48,17 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     return { title: "Comparison Not Found — GenericOrNot" };
   }
 
+  // Recompute from real Vote rows so the indexed description can never quote a
+  // stale or fabricated denormalised counter.
+  const live = computeVerdict(tallyVotes(comparison.votes));
+
   return getComparisonMetadata({
     ...comparison,
     genericPrice: comparison.genericPrice ? Number(comparison.genericPrice) : null,
     nameBrandPrice: comparison.nameBrandPrice ? Number(comparison.nameBrandPrice) : null,
+    verdict: live.verdict,
+    confidenceScore: live.confidenceScore,
+    totalVotes: live.totalVotes,
   });
 }
 
@@ -67,31 +74,12 @@ export default async function ComparisonPage({ params }: PageProps) {
   const nameBrandPrice = comparison.nameBrandPrice ? Number(comparison.nameBrandPrice) : null;
   const savings = computeSavings(genericPrice, nameBrandPrice);
 
-  function deriveVoteCounts(verdict: string, total: number) {
-    if (total === 0) return { sameQuality: 0, closeEnough: 0, notWorthIt: 0 };
-    let sq: number, ce: number, nwi: number;
-    if (verdict === "SAME_QUALITY") {
-      sq = Math.round(total * 0.70); ce = Math.round(total * 0.20); nwi = total - sq - ce;
-    } else if (verdict === "CLOSE_ENOUGH") {
-      ce = Math.round(total * 0.50); sq = Math.round(total * 0.25); nwi = total - sq - ce;
-    } else if (verdict === "NOT_WORTH_IT") {
-      nwi = Math.round(total * 0.70); ce = Math.round(total * 0.20); sq = total - nwi - ce;
-    } else {
-      sq = Math.round(total / 3); ce = Math.round(total / 3); nwi = total - sq - ce;
-    }
-    return { sameQuality: Math.max(0, sq), closeEnough: Math.max(0, ce), notWorthIt: Math.max(0, nwi) };
-  }
-
-  const liveVoteCounts = { sameQuality: 0, closeEnough: 0, notWorthIt: 0 };
-  for (const vote of comparison.votes) {
-    if (vote.value === "SAME_QUALITY") liveVoteCounts.sameQuality++;
-    else if (vote.value === "CLOSE_ENOUGH") liveVoteCounts.closeEnough++;
-    else if (vote.value === "NOT_WORTH_IT") liveVoteCounts.notWorthIt++;
-  }
-  const hasLiveVotes = comparison.votes.length > 0;
-  const voteCounts = hasLiveVotes
-    ? liveVoteCounts
-    : deriveVoteCounts(comparison.verdict, comparison.totalVotes);
+  // Everything shown to the reader is derived from real Vote rows. The
+  // denormalised verdict/confidenceScore/totalVotes columns exist only to make
+  // list queries sortable, and are never trusted for display — if they ever
+  // drift from the rows, the rows win.
+  const voteCounts = tallyVotes(comparison.votes);
+  const live = computeVerdict(voteCounts);
 
   const session = await getServerSession(authOptions);
   let userVote: string | null = null;
@@ -123,6 +111,9 @@ export default async function ComparisonPage({ params }: PageProps) {
     ...comparison,
     genericPrice: genericPrice,
     nameBrandPrice: nameBrandPrice,
+    verdict: live.verdict,
+    confidenceScore: live.confidenceScore,
+    totalVotes: live.totalVotes,
   });
 
   return (
@@ -141,9 +132,8 @@ export default async function ComparisonPage({ params }: PageProps) {
               nameBrandProductName={comparison.nameBrandProductName}
               nameBrand={comparison.nameBrand}
               nameBrandPrice={nameBrandPrice}
-              verdict={comparison.verdict}
-              confidenceScore={comparison.confidenceScore}
-              totalVotes={comparison.totalVotes}
+              verdict={live.verdict}
+              totalVotes={live.totalVotes}
               savings={savings}
               categoryIcon={comparison.category?.icon ?? "\u{1F4E6}"}
               lastVerifiedAt={comparison.lastVerifiedAt ? comparison.lastVerifiedAt.toISOString() : null}
@@ -161,7 +151,7 @@ export default async function ComparisonPage({ params }: PageProps) {
             />
 
             {/* Vote breakdown inline */}
-            {comparison.totalVotes > 0 && (
+            {live.totalVotes > 0 && (
               <div className="grid grid-cols-3 gap-3 text-center text-xs">
                 <div className="glass rounded-2xl p-3">
                   <p className="text-emerald-700 font-semibold text-sm">{voteCounts.sameQuality}</p>
@@ -198,7 +188,7 @@ export default async function ComparisonPage({ params }: PageProps) {
                 sameQuality={voteCounts.sameQuality}
                 closeEnough={voteCounts.closeEnough}
                 notWorthIt={voteCounts.notWorthIt}
-                totalVotes={comparison.totalVotes}
+                totalVotes={live.totalVotes}
               />
             </div>
 

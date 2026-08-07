@@ -1,52 +1,18 @@
 import "dotenv/config";
 import { PrismaClient, ComparisonStatus, EvidenceType, EvidenceConfidence, UserRole } from "@prisma/client";
 import { PrismaNeon } from "@prisma/adapter-neon";
-import { computeVerdict } from "../src/lib/verdict";
 
 const adapter = new PrismaNeon({ connectionString: process.env.DATABASE_URL! });
 const prisma = new PrismaClient({ adapter });
 
-// Generate vote distributions that produce the target verdict.
-// SAME_QUALITY: ~70% same, 20% close, 10% not
-// CLOSE_ENOUGH: ~25% same, 50% close, 25% not
-// NOT_WORTH_IT: ~10% same, 20% close, 70% not
-function generateVotes(
-  targetVerdict: "SAME_QUALITY" | "CLOSE_ENOUGH" | "NOT_WORTH_IT",
-  totalVotes: number
-): { sameQuality: number; closeEnough: number; notWorthIt: number } {
-  let sameQuality: number, closeEnough: number, notWorthIt: number;
-  if (targetVerdict === "SAME_QUALITY") {
-    sameQuality = Math.round(totalVotes * 0.70);
-    closeEnough = Math.round(totalVotes * 0.20);
-    notWorthIt = totalVotes - sameQuality - closeEnough;
-  } else if (targetVerdict === "CLOSE_ENOUGH") {
-    closeEnough = Math.round(totalVotes * 0.50);
-    sameQuality = Math.round(totalVotes * 0.25);
-    notWorthIt = totalVotes - sameQuality - closeEnough;
-  } else {
-    notWorthIt = Math.round(totalVotes * 0.70);
-    closeEnough = Math.round(totalVotes * 0.20);
-    sameQuality = totalVotes - notWorthIt - closeEnough;
-  }
-  // Clamp negatives
-  sameQuality = Math.max(0, sameQuality);
-  closeEnough = Math.max(0, closeEnough);
-  notWorthIt = Math.max(0, notWorthIt);
-  return { sameQuality, closeEnough, notWorthIt };
-}
-
-function makeVotes(
-  targetVerdict: "SAME_QUALITY" | "CLOSE_ENOUGH" | "NOT_WORTH_IT",
-  totalVotes: number
-) {
-  const votes = generateVotes(targetVerdict, totalVotes);
-  const result = computeVerdict(votes);
-  return {
-    verdict: result.verdict,
-    confidenceScore: result.confidenceScore,
-    totalVotes: result.totalVotes,
-  };
-}
+// Seeded comparisons carry NO votes. verdict/confidenceScore/totalVotes are
+// left at their schema defaults (PENDING / 0 / 0) and may only ever be written
+// by the vote recompute path, from real Vote rows.
+//
+// This file previously synthesised vote distributions from a desired verdict,
+// which published fabricated community consensus to readers and to Google.
+// Do not reintroduce that: if a number is shown as a vote count, a Vote row
+// must exist behind it.
 
 async function main() {
   console.log("Seeding database...");
@@ -101,7 +67,6 @@ async function main() {
       nameBrandProductName: "Bumble Bee Chunk Light Tuna",
       nameBrand: "Bumble Bee",
       nameBrandPrice: 3.29,
-      ...makeVotes("SAME_QUALITY", 312),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-02-15"),
     },
@@ -114,7 +79,6 @@ async function main() {
       nameBrandProductName: "Ocean Spray Cranberry Juice Cocktail",
       nameBrand: "Ocean Spray",
       nameBrandPrice: 4.49,
-      ...makeVotes("SAME_QUALITY", 247),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-10"),
     },
@@ -127,7 +91,6 @@ async function main() {
       nameBrandProductName: "Green Mountain Coffee K-Cup Pods",
       nameBrand: "Green Mountain",
       nameBrandPrice: 0.55,
-      ...makeVotes("SAME_QUALITY", 489),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-02-20"),
     },
@@ -140,7 +103,6 @@ async function main() {
       nameBrandProductName: "Starbucks House Blend",
       nameBrand: "Starbucks",
       nameBrandPrice: 11.99,
-      ...makeVotes("SAME_QUALITY", 378),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -152,7 +114,6 @@ async function main() {
       nameBrandProductName: "Palermo's Primo Thin Pepperoni Pizza",
       nameBrand: "Palermo's",
       nameBrandPrice: 5.99,
-      ...makeVotes("SAME_QUALITY", 201),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -164,7 +125,6 @@ async function main() {
       nameBrandProductName: "Hormel Black Label Fully Cooked Bacon",
       nameBrand: "Hormel",
       nameBrandPrice: 6.99,
-      ...makeVotes("SAME_QUALITY", 265),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -176,7 +136,6 @@ async function main() {
       nameBrandProductName: "Jelly Belly Jelly Beans",
       nameBrand: "Jelly Belly",
       nameBrandPrice: 9.99,
-      ...makeVotes("SAME_QUALITY", 183),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -188,7 +147,6 @@ async function main() {
       nameBrandProductName: "Blue Bunny Ice Cream",
       nameBrand: "Wells Dairy",
       nameBrandPrice: 4.98,
-      ...makeVotes("CLOSE_ENOUGH", 154),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -200,7 +158,6 @@ async function main() {
       nameBrandProductName: "Perdue Chicken Breast Nuggets",
       nameBrand: "Perdue Farms",
       nameBrandPrice: 8.99,
-      ...makeVotes("SAME_QUALITY", 220),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -212,7 +169,6 @@ async function main() {
       nameBrandProductName: "Honey Bunches of Oats",
       nameBrand: "Post",
       nameBrandPrice: 4.99,
-      ...makeVotes("SAME_QUALITY", 308),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -224,7 +180,6 @@ async function main() {
       nameBrandProductName: "Stacy's Simply Naked Pita Chips",
       nameBrand: "Stacy's",
       nameBrandPrice: 4.99,
-      ...makeVotes("SAME_QUALITY", 275),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -236,7 +191,6 @@ async function main() {
       nameBrandProductName: "Wonderful Pistachios Roasted & Salted",
       nameBrand: "Wonderful",
       nameBrandPrice: 9.98,
-      ...makeVotes("SAME_QUALITY", 192),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -248,7 +202,6 @@ async function main() {
       nameBrandProductName: "Stonyfield Organic Yogurt",
       nameBrand: "Stonyfield Farm",
       nameBrandPrice: 1.59,
-      ...makeVotes("SAME_QUALITY", 231),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -260,7 +213,6 @@ async function main() {
       nameBrandProductName: "Taylor Farms Salad Kits",
       nameBrand: "Taylor Farms",
       nameBrandPrice: 4.49,
-      ...makeVotes("SAME_QUALITY", 167),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -272,7 +224,6 @@ async function main() {
       nameBrandProductName: "Green Mountain Creamery Greek Yogurt",
       nameBrand: "Ehrmann Commonwealth Dairy",
       nameBrandPrice: 1.29,
-      ...makeVotes("SAME_QUALITY", 144),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -284,7 +235,6 @@ async function main() {
       nameBrandProductName: "Sara Lee Cinnamon Rolls",
       nameBrand: "Sara Lee",
       nameBrandPrice: 5.49,
-      ...makeVotes("SAME_QUALITY", 178),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -296,7 +246,6 @@ async function main() {
       nameBrandProductName: "1792 Small Batch Bourbon",
       nameBrand: "Barton 1792",
       nameBrandPrice: 30.99,
-      ...makeVotes("CLOSE_ENOUGH", 120),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -308,7 +257,6 @@ async function main() {
       nameBrandProductName: "Heinz Tomato Ketchup",
       nameBrand: "Heinz",
       nameBrandPrice: 4.29,
-      ...makeVotes("CLOSE_ENOUGH", 310),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -320,7 +268,6 @@ async function main() {
       nameBrandProductName: "Kraft Macaroni & Cheese",
       nameBrand: "Kraft",
       nameBrandPrice: 1.48,
-      ...makeVotes("NOT_WORTH_IT", 495),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -332,7 +279,6 @@ async function main() {
       nameBrandProductName: "Coca-Cola Classic",
       nameBrand: "Coca-Cola",
       nameBrandPrice: 2.18,
-      ...makeVotes("NOT_WORTH_IT", 487),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -344,7 +290,6 @@ async function main() {
       nameBrandProductName: "Rao's Homemade Marinara",
       nameBrand: "Rao's",
       nameBrandPrice: 8.99,
-      ...makeVotes("NOT_WORTH_IT", 402),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -356,7 +301,6 @@ async function main() {
       nameBrandProductName: "Gold Medal All-Purpose Flour",
       nameBrand: "General Mills",
       nameBrandPrice: 3.49,
-      ...makeVotes("SAME_QUALITY", 189),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -368,7 +312,6 @@ async function main() {
       nameBrandProductName: "La Boulangerie Bakery Baguettes",
       nameBrand: "La Boulangerie",
       nameBrandPrice: 5.99,
-      ...makeVotes("SAME_QUALITY", 143),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -380,7 +323,6 @@ async function main() {
       nameBrandProductName: "Birds Eye Steamfresh Mixed Vegetables",
       nameBrand: "Birds Eye",
       nameBrandPrice: 2.78,
-      ...makeVotes("SAME_QUALITY", 334),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -392,7 +334,6 @@ async function main() {
       nameBrandProductName: "Wesson Vegetable Oil",
       nameBrand: "Wesson",
       nameBrandPrice: 5.28,
-      ...makeVotes("SAME_QUALITY", 156),
       // PENDING for admin queue testing
       status: ComparisonStatus.PENDING,
     },
@@ -406,7 +347,6 @@ async function main() {
       nameBrandProductName: "Lactantia Butter",
       nameBrand: "Lactantia",
       nameBrandPrice: 6.99,
-      ...makeVotes("SAME_QUALITY", 200),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-10"),
     },
@@ -419,7 +359,6 @@ async function main() {
       nameBrandProductName: "Chips Ahoy! Original Chocolate Chip Cookies",
       nameBrand: "Chips Ahoy!",
       nameBrandPrice: 4.49,
-      ...makeVotes("NOT_WORTH_IT", 310),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-18"),
     },
@@ -432,7 +371,6 @@ async function main() {
       nameBrandProductName: "Hunt's Diced Tomatoes",
       nameBrand: "Hunt's",
       nameBrandPrice: 2.49,
-      ...makeVotes("SAME_QUALITY", 180),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-02-28"),
     },
@@ -445,7 +383,6 @@ async function main() {
       nameBrandProductName: "Green Giant Frozen Mixed Vegetables",
       nameBrand: "Green Giant",
       nameBrandPrice: 4.49,
-      ...makeVotes("SAME_QUALITY", 150),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-05"),
     },
@@ -458,7 +395,6 @@ async function main() {
       nameBrandProductName: "Barilla Spaghetti",
       nameBrand: "Barilla",
       nameBrandPrice: 2.99,
-      ...makeVotes("SAME_QUALITY", 170),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-12"),
     },
@@ -471,7 +407,6 @@ async function main() {
       nameBrandProductName: "Robin Hood All Purpose Flour",
       nameBrand: "Robin Hood",
       nameBrandPrice: 7.99,
-      ...makeVotes("SAME_QUALITY", 190),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-02-20"),
     },
@@ -484,7 +419,6 @@ async function main() {
       nameBrandProductName: "Nature Valley Oats & Honey Granola",
       nameBrand: "Nature Valley",
       nameBrandPrice: 5.99,
-      ...makeVotes("CLOSE_ENOUGH", 140),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-22"),
     },
@@ -497,7 +431,6 @@ async function main() {
       nameBrandProductName: "Aunt Jemima Original Syrup",
       nameBrand: "Aunt Jemima",
       nameBrandPrice: 4.97,
-      ...makeVotes("CLOSE_ENOUGH", 250),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-15"),
     },
@@ -515,7 +448,6 @@ async function main() {
       nameBrandProductName: "Advil Ibuprofen 200mg",
       nameBrand: "Advil",
       nameBrandPrice: 14.99,
-      ...makeVotes("SAME_QUALITY", 500),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-01"),
     },
@@ -528,7 +460,6 @@ async function main() {
       nameBrandProductName: "Tylenol Extra Strength 500mg",
       nameBrand: "Tylenol",
       nameBrandPrice: 13.99,
-      ...makeVotes("SAME_QUALITY", 482),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -540,7 +471,6 @@ async function main() {
       nameBrandProductName: "Claritin 24-Hour (Loratadine 10mg)",
       nameBrand: "Claritin",
       nameBrandPrice: 29.99,
-      ...makeVotes("SAME_QUALITY", 418),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2024-12-01"), // ~16 months ago — red
     },
@@ -553,7 +483,6 @@ async function main() {
       nameBrandProductName: "Benadryl Allergy Ultratab (Diphenhydramine 25mg)",
       nameBrand: "Benadryl",
       nameBrandPrice: 12.99,
-      ...makeVotes("SAME_QUALITY", 371),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -565,7 +494,6 @@ async function main() {
       nameBrandProductName: "Prilosec OTC (Omeprazole 20mg)",
       nameBrand: "Prilosec",
       nameBrandPrice: 25.99,
-      ...makeVotes("SAME_QUALITY", 345),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -577,7 +505,6 @@ async function main() {
       nameBrandProductName: "Zyrtec (Cetirizine 10mg)",
       nameBrand: "Zyrtec",
       nameBrandPrice: 32.99,
-      ...makeVotes("SAME_QUALITY", 298),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -589,7 +516,6 @@ async function main() {
       nameBrandProductName: "Unisom SleepTabs (Doxylamine Succinate 25mg)",
       nameBrand: "Unisom",
       nameBrandPrice: 11.99,
-      ...makeVotes("SAME_QUALITY", 267),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -601,7 +527,6 @@ async function main() {
       nameBrandProductName: "Aleve (Naproxen Sodium 220mg)",
       nameBrand: "Aleve",
       nameBrandPrice: 14.97,
-      ...makeVotes("SAME_QUALITY", 319),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -613,7 +538,6 @@ async function main() {
       nameBrandProductName: "Mucinex 12-Hour (Guaifenesin 600mg ER)",
       nameBrand: "Mucinex",
       nameBrandPrice: 23.99,
-      ...makeVotes("SAME_QUALITY", 241),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -625,7 +549,6 @@ async function main() {
       nameBrandProductName: "Pepcid AC (Famotidine 20mg)",
       nameBrand: "Pepcid",
       nameBrandPrice: 16.99,
-      ...makeVotes("SAME_QUALITY", 203),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -637,7 +560,6 @@ async function main() {
       nameBrandProductName: "Rogaine Men's 5% Minoxidil Foam",
       nameBrand: "Rogaine",
       nameBrandPrice: 49.99,
-      ...makeVotes("SAME_QUALITY", 388),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -649,7 +571,6 @@ async function main() {
       nameBrandProductName: "Allegra 24-Hour (Fexofenadine 180mg)",
       nameBrand: "Allegra",
       nameBrandPrice: 34.99,
-      ...makeVotes("SAME_QUALITY", 276),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -661,7 +582,6 @@ async function main() {
       nameBrandProductName: "Nicorette Gum 4mg",
       nameBrand: "Nicorette",
       nameBrandPrice: 52.99,
-      ...makeVotes("SAME_QUALITY", 157),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -673,7 +593,6 @@ async function main() {
       nameBrandProductName: "Imodium A-D (Loperamide 2mg)",
       nameBrand: "Imodium",
       nameBrandPrice: 10.99,
-      ...makeVotes("SAME_QUALITY", 184),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -685,7 +604,6 @@ async function main() {
       nameBrandProductName: "Bayer Aspirin 325mg",
       nameBrand: "Bayer",
       nameBrandPrice: 9.97,
-      ...makeVotes("SAME_QUALITY", 421),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -697,7 +615,6 @@ async function main() {
       nameBrandProductName: "Caltrate 600+D3",
       nameBrand: "Caltrate",
       nameBrandPrice: 14.99,
-      ...makeVotes("SAME_QUALITY", 198),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -709,7 +626,6 @@ async function main() {
       nameBrandProductName: "Natrol Melatonin 5mg",
       nameBrand: "Natrol",
       nameBrandPrice: 9.99,
-      ...makeVotes("SAME_QUALITY", 312),
       status: ComparisonStatus.APPROVED,
     },
     // #41 — ranitidine recalled, use null prices
@@ -722,7 +638,6 @@ async function main() {
       nameBrandProductName: "Zantac (Ranitidine)",
       nameBrand: "Zantac",
       nameBrandPrice: null,
-      ...makeVotes("SAME_QUALITY", 88),
       status: ComparisonStatus.APPROVED,
     },
     // ─── CANADIAN HEALTH & OTC ──────────────────────────────────────────────
@@ -735,7 +650,6 @@ async function main() {
       nameBrandProductName: "Advil Ibuprofen 200mg",
       nameBrand: "Advil",
       nameBrandPrice: 12.99,
-      ...makeVotes("SAME_QUALITY", 280),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-20"),
     },
@@ -748,7 +662,6 @@ async function main() {
       nameBrandProductName: "Tylenol Extra Strength 500mg",
       nameBrand: "Tylenol",
       nameBrandPrice: 11.99,
-      ...makeVotes("SAME_QUALITY", 250),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-14"),
     },
@@ -761,7 +674,6 @@ async function main() {
       nameBrandProductName: "Reactine Cetirizine 10mg",
       nameBrand: "Reactine",
       nameBrandPrice: 19.99,
-      ...makeVotes("SAME_QUALITY", 200),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-02-25"),
     },
@@ -774,7 +686,6 @@ async function main() {
       nameBrandProductName: "Jamieson Vitamin D 1000 IU",
       nameBrand: "Jamieson",
       nameBrandPrice: 8.99,
-      ...makeVotes("SAME_QUALITY", 160),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-08"),
     },
@@ -792,7 +703,6 @@ async function main() {
       nameBrandProductName: "Tide PODS Laundry Detergent",
       nameBrand: "Tide",
       nameBrandPrice: 24.99,
-      ...makeVotes("CLOSE_ENOUGH", 295),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -804,7 +714,6 @@ async function main() {
       nameBrandProductName: "Clorox Disinfecting Bleach",
       nameBrand: "Clorox",
       nameBrandPrice: 5.49,
-      ...makeVotes("SAME_QUALITY", 387),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -816,7 +725,6 @@ async function main() {
       nameBrandProductName: "Dawn Ultra Platinum Dish Soap",
       nameBrand: "Dawn",
       nameBrandPrice: 4.97,
-      ...makeVotes("NOT_WORTH_IT", 412),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -828,7 +736,6 @@ async function main() {
       nameBrandProductName: "Benjamin Moore Regal Select",
       nameBrand: "Benjamin Moore",
       nameBrandPrice: 65.00,
-      ...makeVotes("NOT_WORTH_IT", 231),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -840,7 +747,6 @@ async function main() {
       nameBrandProductName: "Bounce Dryer Sheets",
       nameBrand: "Bounce",
       nameBrandPrice: 11.99,
-      ...makeVotes("CLOSE_ENOUGH", 176),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -852,7 +758,6 @@ async function main() {
       nameBrandProductName: "Reynolds Wrap Aluminum Foil",
       nameBrand: "Reynolds",
       nameBrandPrice: 7.99,
-      ...makeVotes("SAME_QUALITY", 253),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -864,7 +769,6 @@ async function main() {
       nameBrandProductName: "Windex Multi-Surface Cleaner",
       nameBrand: "Windex",
       nameBrandPrice: 4.99,
-      ...makeVotes("CLOSE_ENOUGH", 201),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -876,7 +780,6 @@ async function main() {
       nameBrandProductName: "Mr. Clean Magic Eraser",
       nameBrand: "Mr. Clean",
       nameBrandPrice: 6.99,
-      ...makeVotes("CLOSE_ENOUGH", 189),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -888,7 +791,6 @@ async function main() {
       nameBrandProductName: "Bounty Select-A-Size",
       nameBrand: "Bounty",
       nameBrandPrice: 1.50,
-      ...makeVotes("NOT_WORTH_IT", 347),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -900,7 +802,6 @@ async function main() {
       nameBrandProductName: "Bounty Select-A-Size",
       nameBrand: "Bounty",
       nameBrandPrice: 1.50,
-      ...makeVotes("CLOSE_ENOUGH", 128),
       // PENDING for admin queue testing
       status: ComparisonStatus.PENDING,
     },
@@ -914,7 +815,6 @@ async function main() {
       nameBrandProductName: "Dawn Ultra Dishwashing Liquid",
       nameBrand: "Dawn",
       nameBrandPrice: 4.99,
-      ...makeVotes("CLOSE_ENOUGH", 190),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-10"),
     },
@@ -927,7 +827,6 @@ async function main() {
       nameBrandProductName: "Glad Kitchen Catchers",
       nameBrand: "Glad",
       nameBrandPrice: 11.99,
-      ...makeVotes("SAME_QUALITY", 170),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-02-18"),
     },
@@ -940,7 +839,6 @@ async function main() {
       nameBrandProductName: "Seventh Generation All-Purpose Cleaner",
       nameBrand: "Seventh Generation",
       nameBrandPrice: 6.99,
-      ...makeVotes("CLOSE_ENOUGH", 130),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-25"),
     },
@@ -958,7 +856,6 @@ async function main() {
       nameBrandProductName: "Huggies Little Snugglers",
       nameBrand: "Huggies",
       nameBrandPrice: 0.35,
-      ...makeVotes("SAME_QUALITY", 465),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2025-07-01"), // ~9 months ago — amber
     },
@@ -971,7 +868,6 @@ async function main() {
       nameBrandProductName: "Similac Pro-Advance",
       nameBrand: "Similac",
       nameBrandPrice: 35.99,
-      ...makeVotes("SAME_QUALITY", 312),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -983,7 +879,6 @@ async function main() {
       nameBrandProductName: "Enfamil NeuroPro",
       nameBrand: "Enfamil",
       nameBrandPrice: 37.99,
-      ...makeVotes("SAME_QUALITY", 278),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -995,7 +890,6 @@ async function main() {
       nameBrandProductName: "Huggies Natural Care Baby Wipes",
       nameBrand: "Huggies",
       nameBrandPrice: 0.04,
-      ...makeVotes("CLOSE_ENOUGH", 234),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1007,7 +901,6 @@ async function main() {
       nameBrandProductName: "Children's Tylenol",
       nameBrand: "Tylenol",
       nameBrandPrice: 8.97,
-      ...makeVotes("SAME_QUALITY", 321),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1019,7 +912,6 @@ async function main() {
       nameBrandProductName: "Children's Motrin",
       nameBrand: "Motrin",
       nameBrandPrice: 9.49,
-      ...makeVotes("SAME_QUALITY", 289),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1031,7 +923,6 @@ async function main() {
       nameBrandProductName: "Desitin Maximum Strength (Zinc Oxide 40%)",
       nameBrand: "Desitin",
       nameBrandPrice: 8.49,
-      ...makeVotes("SAME_QUALITY", 198),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1043,7 +934,6 @@ async function main() {
       nameBrandProductName: "Huggies Pull-Ups",
       nameBrand: "Huggies",
       nameBrandPrice: 0.50,
-      ...makeVotes("CLOSE_ENOUGH", 156),
       status: ComparisonStatus.APPROVED,
     },
     // ─── CANADIAN BABY & KIDS ───────────────────────────────────────────────
@@ -1056,7 +946,6 @@ async function main() {
       nameBrandProductName: "Pampers Sensitive Baby Wipes",
       nameBrand: "Pampers",
       nameBrandPrice: 9.99,
-      ...makeVotes("SAME_QUALITY", 160),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-02"),
     },
@@ -1069,7 +958,6 @@ async function main() {
       nameBrandProductName: "Similac Advance Infant Formula",
       nameBrand: "Similac",
       nameBrandPrice: 39.99,
-      ...makeVotes("CLOSE_ENOUGH", 140),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-16"),
     },
@@ -1087,7 +975,6 @@ async function main() {
       nameBrandProductName: "CooperVision clariti 1 day",
       nameBrand: "CooperVision",
       nameBrandPrice: 55.00,
-      ...makeVotes("SAME_QUALITY", 234),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1099,7 +986,6 @@ async function main() {
       nameBrandProductName: "Lubriderm Daily Moisture Lotion",
       nameBrand: "Lubriderm",
       nameBrandPrice: 10.99,
-      ...makeVotes("CLOSE_ENOUGH", 178),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1111,7 +997,6 @@ async function main() {
       nameBrandProductName: "Coppertone Sport SPF 50",
       nameBrand: "Coppertone",
       nameBrandPrice: 10.99,
-      ...makeVotes("CLOSE_ENOUGH", 201),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1123,7 +1008,6 @@ async function main() {
       nameBrandProductName: "Q-tips Cotton Swabs",
       nameBrand: "Q-tips",
       nameBrandPrice: 4.99,
-      ...makeVotes("CLOSE_ENOUGH", 267),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1135,7 +1019,6 @@ async function main() {
       nameBrandProductName: "Band-Aid Brand Flexible Fabric",
       nameBrand: "Band-Aid",
       nameBrandPrice: 5.49,
-      ...makeVotes("NOT_WORTH_IT", 312),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1147,7 +1030,6 @@ async function main() {
       nameBrandProductName: "Oral-B Glide Pro-Health",
       nameBrand: "Oral-B",
       nameBrandPrice: 4.99,
-      ...makeVotes("CLOSE_ENOUGH", 189),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1159,7 +1041,6 @@ async function main() {
       nameBrandProductName: "Always Ultra Thin Pads",
       nameBrand: "Always",
       nameBrandPrice: 8.99,
-      ...makeVotes("NOT_WORTH_IT", 378),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1171,7 +1052,6 @@ async function main() {
       nameBrandProductName: "Colgate Cavity Protection",
       nameBrand: "Colgate",
       nameBrandPrice: 3.49,
-      ...makeVotes("CLOSE_ENOUGH", 245),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1183,7 +1063,6 @@ async function main() {
       nameBrandProductName: "Listerine Cool Mint Antiseptic",
       nameBrand: "Listerine",
       nameBrandPrice: 7.97,
-      ...makeVotes("CLOSE_ENOUGH", 214),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1195,7 +1074,6 @@ async function main() {
       nameBrandProductName: "Dove Deep Moisture Body Wash",
       nameBrand: "Dove",
       nameBrandPrice: 7.97,
-      ...makeVotes("CLOSE_ENOUGH", 231),
       status: ComparisonStatus.APPROVED,
     },
     // ─── CANADIAN PERSONAL CARE ─────────────────────────────────────────────
@@ -1208,7 +1086,6 @@ async function main() {
       nameBrandProductName: "Pantene Pro-V Daily Moisture Renewal Shampoo",
       nameBrand: "Pantene",
       nameBrandPrice: 8.99,
-      ...makeVotes("CLOSE_ENOUGH", 180),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-12"),
     },
@@ -1221,7 +1098,6 @@ async function main() {
       nameBrandProductName: "Kleenex Ultra Soft Facial Tissue",
       nameBrand: "Kleenex",
       nameBrandPrice: 8.99,
-      ...makeVotes("SAME_QUALITY", 220),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-02-22"),
     },
@@ -1234,7 +1110,6 @@ async function main() {
       nameBrandProductName: "Colgate Cavity Protection Toothpaste",
       nameBrand: "Colgate",
       nameBrandPrice: 5.99,
-      ...makeVotes("SAME_QUALITY", 170),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-03-06"),
     },
@@ -1252,7 +1127,6 @@ async function main() {
       nameBrandProductName: "Diamond Naturals Adult Dog Food",
       nameBrand: "Diamond Pet Foods",
       nameBrandPrice: 42.99,
-      ...makeVotes("SAME_QUALITY", 312),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1264,7 +1138,6 @@ async function main() {
       nameBrandProductName: "Diamond Naturals Puppy Food",
       nameBrand: "Diamond Pet Foods",
       nameBrandPrice: 38.99,
-      ...makeVotes("SAME_QUALITY", 198),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1276,7 +1149,6 @@ async function main() {
       nameBrandProductName: "Friskies Cat Food",
       nameBrand: "Friskies",
       nameBrandPrice: 13.98,
-      ...makeVotes("NOT_WORTH_IT", 234),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1288,7 +1160,6 @@ async function main() {
       nameBrandProductName: "Milk-Bone Original Dog Biscuits",
       nameBrand: "Milk-Bone",
       nameBrandPrice: 7.48,
-      ...makeVotes("CLOSE_ENOUGH", 176),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1300,7 +1171,6 @@ async function main() {
       nameBrandProductName: "Tidy Cats Clumping Cat Litter",
       nameBrand: "Tidy Cats",
       nameBrandPrice: 12.98,
-      ...makeVotes("CLOSE_ENOUGH", 201),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1312,7 +1182,6 @@ async function main() {
       nameBrandProductName: "Taste of the Wild High Prairie",
       nameBrand: "Taste of the Wild",
       nameBrandPrice: 49.99,
-      ...makeVotes("SAME_QUALITY", 267),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1324,7 +1193,6 @@ async function main() {
       nameBrandProductName: "Frontline Plus for Dogs",
       nameBrand: "Frontline",
       nameBrandPrice: 38.99,
-      ...makeVotes("SAME_QUALITY", 189),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1336,7 +1204,6 @@ async function main() {
       nameBrandProductName: "Purina ONE SmartBlend",
       nameBrand: "Purina",
       nameBrandPrice: 26.48,
-      ...makeVotes("NOT_WORTH_IT", 287),
       // PENDING for admin queue testing
       status: ComparisonStatus.PENDING,
     },
@@ -1354,7 +1221,6 @@ async function main() {
       nameBrandProductName: "Duracell CopperTop AA Batteries",
       nameBrand: "Duracell",
       nameBrandPrice: 22.99,
-      ...makeVotes("SAME_QUALITY", 478),
       status: ComparisonStatus.APPROVED,
       lastVerifiedAt: new Date("2026-01-10"),
     },
@@ -1367,7 +1233,6 @@ async function main() {
       nameBrandProductName: "Duracell CopperTop AA",
       nameBrand: "Duracell",
       nameBrandPrice: 22.99,
-      ...makeVotes("CLOSE_ENOUGH", 312),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1379,7 +1244,6 @@ async function main() {
       nameBrandProductName: "Monster Ultra High Speed HDMI Cable",
       nameBrand: "Monster",
       nameBrandPrice: 24.99,
-      ...makeVotes("SAME_QUALITY", 489),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1391,7 +1255,6 @@ async function main() {
       nameBrandProductName: "Apple USB-C to Lightning Cable",
       nameBrand: "Apple",
       nameBrandPrice: 19.00,
-      ...makeVotes("CLOSE_ENOUGH", 267),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1403,7 +1266,6 @@ async function main() {
       nameBrandProductName: "Titleist Pro V1",
       nameBrand: "Titleist",
       nameBrandPrice: 58.00,
-      ...makeVotes("CLOSE_ENOUGH", 198),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1415,7 +1277,6 @@ async function main() {
       nameBrandProductName: "Hammermill Premium Copy Paper",
       nameBrand: "Hammermill",
       nameBrandPrice: 9.99,
-      ...makeVotes("CLOSE_ENOUGH", 145),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1427,7 +1288,6 @@ async function main() {
       nameBrandProductName: "OtterBox Defender Series",
       nameBrand: "OtterBox",
       nameBrandPrice: 49.99,
-      ...makeVotes("NOT_WORTH_IT", 231),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1439,7 +1299,6 @@ async function main() {
       nameBrandProductName: "Chinet Comfort Cup",
       nameBrand: "Chinet",
       nameBrandPrice: 6.99,
-      ...makeVotes("SAME_QUALITY", 167),
       status: ComparisonStatus.APPROVED,
     },
   ];
@@ -1456,7 +1315,6 @@ async function main() {
       nameBrandProductName: "Stearns & Foster Estate Mattress",
       nameBrand: "Stearns & Foster",
       nameBrandPrice: 1999.00,
-      ...makeVotes("CLOSE_ENOUGH", 134),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1468,7 +1326,6 @@ async function main() {
       nameBrandProductName: "Glad ForceFlex Tall Kitchen Drawstring",
       nameBrand: "Glad",
       nameBrandPrice: 13.47,
-      ...makeVotes("NOT_WORTH_IT", 356),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1480,7 +1337,6 @@ async function main() {
       nameBrandProductName: "Ziploc Slider Bags",
       nameBrand: "Ziploc",
       nameBrandPrice: 5.47,
-      ...makeVotes("NOT_WORTH_IT", 289),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1492,7 +1348,6 @@ async function main() {
       nameBrandProductName: "Charmin Ultra Strong",
       nameBrand: "Charmin",
       nameBrandPrice: 1.25,
-      ...makeVotes("CLOSE_ENOUGH", 312),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1504,7 +1359,6 @@ async function main() {
       nameBrandProductName: "Philips LED Light Bulbs",
       nameBrand: "Philips",
       nameBrandPrice: 3.00,
-      ...makeVotes("CLOSE_ENOUGH", 223),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1516,7 +1370,6 @@ async function main() {
       nameBrandProductName: "Energizer MAX 9V",
       nameBrand: "Energizer",
       nameBrandPrice: 10.97,
-      ...makeVotes("NOT_WORTH_IT", 145),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1528,7 +1381,6 @@ async function main() {
       nameBrandProductName: "Ben & Jerry's Non-Dairy Frozen Dessert",
       nameBrand: "Ben & Jerry's",
       nameBrandPrice: 5.99,
-      ...makeVotes("NOT_WORTH_IT", 167),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1540,7 +1392,6 @@ async function main() {
       nameBrandProductName: "Scotch-Brite Non-Scratch Scrub Sponges",
       nameBrand: "Scotch-Brite",
       nameBrandPrice: 4.97,
-      ...makeVotes("CLOSE_ENOUGH", 189),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1552,7 +1403,6 @@ async function main() {
       nameBrandProductName: "Glad ClingWrap",
       nameBrand: "Glad",
       nameBrandPrice: 3.97,
-      ...makeVotes("NOT_WORTH_IT", 245),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1564,7 +1414,6 @@ async function main() {
       nameBrandProductName: "Glad ForceFlex Kitchen Bags",
       nameBrand: "Glad",
       nameBrandPrice: 13.47,
-      ...makeVotes("CLOSE_ENOUGH", 178),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1576,7 +1425,6 @@ async function main() {
       nameBrandProductName: "Downy Ultra Concentrated",
       nameBrand: "Downy",
       nameBrandPrice: 9.97,
-      ...makeVotes("CLOSE_ENOUGH", 156),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1588,7 +1436,6 @@ async function main() {
       nameBrandProductName: "Filtrete MERV 12 Air Filter",
       nameBrand: "Filtrete",
       nameBrandPrice: 14.97,
-      ...makeVotes("NOT_WORTH_IT", 198),
       status: ComparisonStatus.APPROVED,
     },
     {
@@ -1600,7 +1447,6 @@ async function main() {
       nameBrandProductName: "Reynolds Kitchens Parchment Paper",
       nameBrand: "Reynolds",
       nameBrandPrice: 5.97,
-      ...makeVotes("CLOSE_ENOUGH", 134),
       // PENDING for admin queue testing
       status: ComparisonStatus.PENDING,
     },
@@ -2570,17 +2416,9 @@ async function main() {
   console.log("  Electronics:    ", electronicsComparisons.length);
   console.log("  Home & Garden:  ", homeGardenComparisons.length);
 
-  const verdictCounts = allComparisons.reduce(
-    (acc, c) => {
-      acc[c.verdict as string] = (acc[c.verdict as string] ?? 0) + 1;
-      return acc;
-    },
-    {} as Record<string, number>
-  );
-  console.log("\nVerdict distribution:");
-  for (const [verdict, count] of Object.entries(verdictCounts)) {
-    console.log(`  ${verdict}: ${count}`);
-  }
+  // No verdict distribution to report: seeded comparisons carry no votes, so
+  // every one of them starts at the schema default of PENDING.
+  console.log("\nAll seeded comparisons start at verdict PENDING with 0 votes.");
 
   const pendingCount = allComparisons.filter((c) => c.status === ComparisonStatus.PENDING).length;
   console.log(`\nPending (admin queue): ${pendingCount}`);

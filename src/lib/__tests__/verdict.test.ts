@@ -1,5 +1,31 @@
 import { describe, it, expect } from "vitest";
-import { computeVerdict, computeSavings } from "../verdict";
+import { computeVerdict, computeSavings, tallyVotes } from "../verdict";
+
+describe("tallyVotes", () => {
+  it("returns all zeros for no votes", () => {
+    expect(tallyVotes([])).toEqual({ sameQuality: 0, closeEnough: 0, notWorthIt: 0 });
+  });
+
+  it("counts each vote value into its own bucket", () => {
+    const counts = tallyVotes([
+      { value: "SAME_QUALITY" },
+      { value: "SAME_QUALITY" },
+      { value: "CLOSE_ENOUGH" },
+      { value: "NOT_WORTH_IT" },
+      { value: "NOT_WORTH_IT" },
+      { value: "NOT_WORTH_IT" },
+    ]);
+    expect(counts).toEqual({ sameQuality: 2, closeEnough: 1, notWorthIt: 3 });
+  });
+
+  it("ignores unrecognised vote values rather than miscounting them", () => {
+    const counts = tallyVotes([
+      { value: "SAME_QUALITY" },
+      { value: "BOGUS" as unknown as "SAME_QUALITY" },
+    ]);
+    expect(counts).toEqual({ sameQuality: 1, closeEnough: 0, notWorthIt: 0 });
+  });
+});
 
 describe("computeVerdict", () => {
   it("returns PENDING when fewer than 5 total votes", () => {

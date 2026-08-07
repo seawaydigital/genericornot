@@ -13,9 +13,19 @@ export function VoteBreakdown({
 }: VoteBreakdownProps) {
   const total = totalVotes || 0;
 
-  const sameQualityPct = total > 0 ? Math.round((sameQuality / total) * 100) : 0;
-  const closeEnoughPct = total > 0 ? Math.round((closeEnough / total) * 100) : 0;
-  const notWorthItPct = total > 0 ? Math.round((notWorthIt / total) * 100) : 0;
+  // No reports means no distribution. Showing 0%/0%/0% would read as a measured
+  // result rather than an absence of data.
+  if (total === 0) {
+    return (
+      <p className="text-xs text-gray-400 text-center">
+        No reports yet — be the first to share your experience.
+      </p>
+    );
+  }
+
+  const sameQualityPct = Math.round((sameQuality / total) * 100);
+  const closeEnoughPct = Math.round((closeEnough / total) * 100);
+  const notWorthItPct = Math.round((notWorthIt / total) * 100);
 
   return (
     <div className="space-y-3">

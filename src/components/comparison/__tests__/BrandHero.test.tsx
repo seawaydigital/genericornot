@@ -20,7 +20,6 @@ const baseProps = {
   nameBrand: "Pfizer",
   nameBrandPrice: 14.99,
   verdict: "SAME_QUALITY",
-  confidenceScore: 82,
   totalVotes: 47,
   savings: 40,
   categoryIcon: "💊",
@@ -56,14 +55,21 @@ describe("BrandHero", () => {
     expect(screen.getByText("Save 40%")).toBeInTheDocument();
   });
 
-  it("shows confidence score", () => {
-    render(<BrandHero {...baseProps} />);
-    expect(screen.getByText("82%")).toBeInTheDocument();
+  // confidenceScore blended vote volume with consensus into a single percentage
+  // that read as certainty about the product. It is no longer surfaced.
+  it("does not show a confidence percentage", () => {
+    const { container } = render(<BrandHero {...baseProps} />);
+    expect(container.textContent ?? "").not.toContain("confidence");
   });
 
   it("shows total votes", () => {
     render(<BrandHero {...baseProps} />);
     expect(screen.getByText("47")).toBeInTheDocument();
+  });
+
+  it("says no reports yet rather than showing a zero count", () => {
+    render(<BrandHero {...baseProps} totalVotes={0} />);
+    expect(screen.getByText(/no reports yet/i)).toBeInTheDocument();
   });
 
   it("renders the category icon", () => {

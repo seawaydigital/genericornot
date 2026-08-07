@@ -35,8 +35,11 @@ describe("VoteBreakdown", () => {
     expect(screen.getByText("20%")).toBeInTheDocument();
   });
 
-  it("handles 0 votes by showing empty gray bar", () => {
-    const { container } = render(
+  // With nothing reported there is no distribution to show. Rendering 0%/0%/0%
+  // against an empty bar reads as a measured result rather than an absence of
+  // data, so the component says so in words instead.
+  it("shows an explicit empty state when nothing has been reported", () => {
+    render(
       <VoteBreakdown
         sameQuality={0}
         closeEnough={0}
@@ -44,13 +47,8 @@ describe("VoteBreakdown", () => {
         totalVotes={0}
       />
     );
-    // Bar background should be visible
-    const bar = container.querySelector(".rounded-full");
-    expect(bar).toBeInTheDocument();
-    expect(bar?.className).toContain("bg-gray-200");
-    // All percentages are 0%
-    const zeros = screen.getAllByText("0%");
-    expect(zeros.length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText(/no reports yet/i)).toBeInTheDocument();
+    expect(screen.queryAllByText("0%")).toHaveLength(0);
   });
 
   it("handles 0 votes without crashing (no division by zero)", () => {
