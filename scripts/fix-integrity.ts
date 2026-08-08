@@ -7,6 +7,9 @@
  *      so live pages claim vote totals nobody cast.
  *   2. Unpublish approved comparisons outside the pharma categories, which
  *      have no sourced equivalence basis yet.
+ *   3. Downgrade evidence marked CONFIRMED with no citation. The seed applied
+ *      that badge to 58 entries while supplying 5 links, so most of them
+ *      asserted verification a reader has no way to check.
  *
  * Usage:
  *   npx tsx scripts/fix-integrity.ts            # dry run — prints the plan
@@ -19,7 +22,12 @@
 
 import "dotenv/config";
 import * as readline from "node:readline";
-import { PrismaClient, ComparisonStatus, Verdict } from "@prisma/client";
+import {
+  PrismaClient,
+  ComparisonStatus,
+  EvidenceConfidence,
+  Verdict,
+} from "@prisma/client";
 import { PrismaNeon } from "@prisma/adapter-neon";
 import { planIntegrityFix, PHARMA_CATEGORY_SLUGS } from "../src/lib/integrity";
 
@@ -66,6 +74,7 @@ async function main() {
         totalVotes: true,
         category: { select: { slug: true } },
         votes: { select: { value: true } },
+        evidence: { select: { id: true, confidence: true, url: true } },
       },
     });
 
@@ -78,6 +87,9 @@ async function main() {
     console.log(`Counters to correct:  ${plan.counterResets.length}`);
     console.log(`  ...of which claim votes with no Vote rows at all: ${fabricated.length}`);
     console.log(`Comparisons to unpublish: ${plan.unpublishIds.length}`);
+    console.log(
+      `Evidence claiming confirmation with no citation: ${plan.evidenceDowngrades.length}`
+    );
     console.log("");
 
     const bySlug = new Map(comparisons.map((c) => [c.id, c.slug]));
@@ -123,9 +135,28 @@ async function main() {
       data: { status: ComparisonStatus.PENDING },
     });
 
+    // Grouped by target tier so this stays a couple of statements rather than
+    // one round trip per row.
+    const byTier = new Map<string, string[]>();
+    for (const downgrade of plan.evidenceDowngrades) {
+      const ids = byTier.get(downgrade.confidence) ?? [];
+      ids.push(downgrade.id);
+      byTier.set(downgrade.confidence, ids);
+    }
+
+    let downgradedCount = 0;
+    for (const [confidence, ids] of byTier) {
+      const result = await prisma.evidence.updateMany({
+        where: { id: { in: ids } },
+        data: { confidence: confidence as EvidenceConfidence },
+      });
+      downgradedCount += result.count;
+    }
+
     console.log("");
     console.log(`Corrected counters:   ${counterCount}`);
     console.log(`Unpublished:          ${unpublished.count}`);
+    console.log(`Evidence downgraded:  ${downgradedCount}`);
     console.log("Done.");
   } finally {
     await prisma.$disconnect();

@@ -23,6 +23,34 @@ function makeEvidence(overrides: Partial<{
   };
 }
 
+describe("EvidenceList confidence claims", () => {
+  const base = {
+    id: "e1",
+    type: "MANUFACTURER_INFO",
+    title: "Same manufacturer",
+    content: "Both are made in the same plant.",
+    createdAt: new Date("2026-01-01"),
+    user: { username: "someone" },
+  };
+
+  // "✓ Confirmed" asserts a claim has been checked. 53 seeded entries carried
+  // that badge with no citation at all.
+  it("does not show a confirmed badge without a citation", () => {
+    render(<EvidenceList evidence={[{ ...base, confidence: "CONFIRMED", url: null }]} />);
+    expect(screen.queryByText(/confirmed/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/community reported/i)).toBeInTheDocument();
+  });
+
+  it("shows the confirmed badge when a source is cited", () => {
+    render(
+      <EvidenceList
+        evidence={[{ ...base, confidence: "CONFIRMED", url: "https://fda.gov/x" }]}
+      />
+    );
+    expect(screen.getByText(/confirmed/i)).toBeInTheDocument();
+  });
+});
+
 describe("EvidenceList", () => {
   it("renders evidence entries", () => {
     const evidence = [makeEvidence({ content: "First piece of evidence" })];

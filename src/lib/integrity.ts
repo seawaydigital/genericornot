@@ -1,4 +1,5 @@
 import { computeVerdict, tallyVotes } from "./verdict";
+import { resolveEvidenceConfidence } from "./evidence";
 
 /**
  * Categories that stay published through the fact-first transition.
@@ -18,6 +19,16 @@ export interface ComparisonForIntegrity {
   totalVotes: number;
   category: { slug: string } | null;
   votes: ReadonlyArray<{ value: VoteValue }>;
+  evidence?: ReadonlyArray<{
+    id: string;
+    confidence: string | null;
+    url: string | null;
+  }>;
+}
+
+export interface EvidenceDowngrade {
+  id: string;
+  confidence: string;
 }
 
 export interface CounterReset {
@@ -30,6 +41,7 @@ export interface CounterReset {
 export interface IntegrityPlan {
   counterResets: CounterReset[];
   unpublishIds: string[];
+  evidenceDowngrades: EvidenceDowngrade[];
 }
 
 /**
@@ -48,6 +60,7 @@ export function planIntegrityFix(
 ): IntegrityPlan {
   const counterResets: CounterReset[] = [];
   const unpublishIds: string[] = [];
+  const evidenceDowngrades: EvidenceDowngrade[] = [];
 
   const pharmaSlugs = new Set<string>(PHARMA_CATEGORY_SLUGS);
 
@@ -75,7 +88,17 @@ export function planIntegrityFix(
     if (comparison.status === "APPROVED" && !isPharma) {
       unpublishIds.push(comparison.id);
     }
+
+    // Display already refuses to show an uncited "Confirmed" badge, but the
+    // stored tier should be corrected too, so exports, admin views, and future
+    // queries do not repeat a claim nothing backs.
+    for (const entry of comparison.evidence ?? []) {
+      const honest = resolveEvidenceConfidence(entry);
+      if (honest !== entry.confidence) {
+        evidenceDowngrades.push({ id: entry.id, confidence: honest });
+      }
+    }
   }
 
-  return { counterResets, unpublishIds };
+  return { counterResets, unpublishIds, evidenceDowngrades };
 }

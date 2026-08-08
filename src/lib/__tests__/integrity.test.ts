@@ -78,4 +78,35 @@ describe("planIntegrityFix", () => {
   it("exposes the pharma category slugs it uses", () => {
     expect(PHARMA_CATEGORY_SLUGS).toContain("health-otc");
   });
+
+  // The seed marked 58 entries CONFIRMED while supplying only 5 citations.
+  // Display already downgrades these, but the stored tier should be corrected
+  // too so exports, admin views, and future queries do not repeat the claim.
+  it("downgrades evidence claiming confirmation with no citation", () => {
+    const plan = planIntegrityFix([
+      comparison({
+        evidence: [
+          { id: "ev-1", confidence: "CONFIRMED", url: null },
+          { id: "ev-2", confidence: "CONFIRMED", url: "https://fda.gov/x" },
+          { id: "ev-3", confidence: "COMMUNITY", url: null },
+        ],
+      }),
+    ]);
+
+    expect(plan.evidenceDowngrades).toEqual([
+      { id: "ev-1", confidence: "COMMUNITY" },
+    ]);
+  });
+
+  it("reports no evidence downgrades when every claim is cited", () => {
+    const plan = planIntegrityFix([
+      comparison({ evidence: [{ id: "ev-1", confidence: "CONFIRMED", url: "https://x" }] }),
+    ]);
+    expect(plan.evidenceDowngrades).toEqual([]);
+  });
+
+  it("tolerates a comparison with no evidence at all", () => {
+    const plan = planIntegrityFix([comparison()]);
+    expect(plan.evidenceDowngrades).toEqual([]);
+  });
 });
