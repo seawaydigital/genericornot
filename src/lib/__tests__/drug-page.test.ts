@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { planDrugPage, genericDisplayName } from "../drug-page";
+import {
+  planDrugPage,
+  genericDisplayName,
+  buildComparisonRecord,
+} from "../drug-page";
 
 function row(overrides: Record<string, unknown> = {}) {
   return {
@@ -110,5 +114,65 @@ describe("planDrugPage", () => {
 
   it("returns null for an empty row set", () => {
     expect(planDrugPage([])).toBeNull();
+  });
+});
+
+describe("buildComparisonRecord", () => {
+  const plan = planDrugPage([brandRow, row(), row({ applicant: "APOTEX", strength: "20MG" })])!;
+
+  it("names both sides the way a reader would search for them", () => {
+    const record = buildComparisonRecord(plan, "cat-health");
+
+    expect(record.nameBrand).toBe("Lipitor");
+    expect(record.genericProductName).toBe("atorvastatin");
+    expect(record.slug).toBe("lipitor-vs-atorvastatin");
+    expect(record.categoryId).toBe("cat-health");
+  });
+
+  it("carries the join key back to the FDA rows", () => {
+    const record = buildComparisonRecord(plan, "cat-health");
+    expect(record.activeIngredient).toBe("ATORVASTATIN CALCIUM");
+  });
+
+  // The stored basis is only a sort key, but it must be right: listing pages
+  // filter on it, so a wrong value hides a page that has a real answer.
+  it("records the sort-key basis as regulator-verified", () => {
+    const record = buildComparisonRecord(plan, "cat-health");
+    expect(record.equivalenceBasis).toBe("REGULATORY_BIOEQUIVALENT");
+  });
+
+  it("publishes generated pages, since their answer is already sourced", () => {
+    const record = buildComparisonRecord(plan, "cat-health");
+    expect(record.status).toBe("APPROVED");
+  });
+
+  it("starts with no votes and no verdict", () => {
+    const record = buildComparisonRecord(plan, "cat-health");
+
+    expect(record.totalVotes).toBe(0);
+    expect(record.verdict).toBe("PENDING");
+    expect(record.confidenceScore).toBe(0);
+  });
+
+  it("attaches a clinical caution for a narrow therapeutic index drug", () => {
+    const ntiPlan = planDrugPage([
+      row({
+        rld: true,
+        tradeName: "SYNTHROID",
+        applicant: "ABBVIE",
+        activeIngredient: "LEVOTHYROXINE SODIUM",
+        teCode: null,
+        abRating: null,
+      }),
+      row({ activeIngredient: "LEVOTHYROXINE SODIUM", applicant: "MYLAN" }),
+    ])!;
+
+    const record = buildComparisonRecord(ntiPlan, "cat-health");
+    expect(record.clinicalCaution).toMatch(/narrow therapeutic index/i);
+  });
+
+  it("leaves the caution empty for an ordinary drug", () => {
+    const record = buildComparisonRecord(plan, "cat-health");
+    expect(record.clinicalCaution).toBeNull();
   });
 });

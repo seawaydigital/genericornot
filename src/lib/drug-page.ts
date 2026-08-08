@@ -8,6 +8,8 @@
  * the generated set from reading as near-duplicate thin content.
  */
 
+import { narrowTherapeuticIndexCaution } from "./equivalence";
+
 export interface FdaRowForPlan {
   activeIngredient: string;
   strength: string;
@@ -144,5 +146,73 @@ export function planDrugPage(
     strengths: sortedUnique(generics.map((row) => row.strength)),
     dosageForms: sortedUnique(generics.map((row) => row.dosageForm)),
     applicants: sortedUnique(generics.map((row) => row.applicant)),
+  };
+}
+
+export interface GeneratedComparison {
+  slug: string;
+  genericProductName: string;
+  genericBrand: string;
+  genericStore: string;
+  nameBrandProductName: string;
+  nameBrand: string;
+  categoryId: string;
+  activeIngredient: string;
+  strength: string | null;
+  dosageForm: string | null;
+  isPrescription: boolean;
+  equivalenceBasis: string;
+  equivalenceSource: string;
+  equivalenceSourceUrl: string;
+  equivalenceCheckedAt: Date;
+  clinicalCaution: string | null;
+  status: string;
+  verdict: string;
+  confidenceScore: number;
+  totalVotes: number;
+}
+
+const ORANGE_BOOK_URL =
+  "https://www.accessdata.fda.gov/scripts/cder/ob/index.cfm";
+
+/**
+ * Turn a page plan into the row to write.
+ *
+ * Generated pages publish immediately: their answer is already sourced from
+ * the Orange Book, so there is nothing for a human to approve. They start with
+ * no votes — the experience layer fills in later, or never, and the page is
+ * worth reading either way.
+ *
+ * equivalenceBasis is written here as the sort key that listing pages filter
+ * and order on. What a reader is shown is still resolved live from FdaDrug
+ * rows by resolveEquivalence().
+ */
+export function buildComparisonRecord(
+  plan: DrugPagePlan,
+  categoryId: string
+): GeneratedComparison {
+  return {
+    slug: plan.slug,
+    genericProductName: plan.genericName,
+    genericBrand: "Generic",
+    genericStore: "Most pharmacies",
+    nameBrandProductName: plan.brandName,
+    nameBrand: plan.brandName,
+    categoryId,
+    activeIngredient: plan.activeIngredient,
+    strength: plan.strengths[0] ?? null,
+    dosageForm: plan.dosageForms[0] ?? null,
+    isPrescription: plan.isPrescription,
+    equivalenceBasis: "REGULATORY_BIOEQUIVALENT",
+    equivalenceSource: `FDA Orange Book: ${plan.applicants.length} approved generic ${
+      plan.applicants.length === 1 ? "manufacturer" : "manufacturers"
+    }.`,
+    equivalenceSourceUrl: ORANGE_BOOK_URL,
+    equivalenceCheckedAt: new Date(),
+    clinicalCaution: narrowTherapeuticIndexCaution(plan.activeIngredient),
+    status: "APPROVED",
+    verdict: "PENDING",
+    confidenceScore: 0,
+    totalVotes: 0,
   };
 }
