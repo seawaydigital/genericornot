@@ -17,7 +17,7 @@ Community-driven website where users look up, vote on, and contribute evidence a
 - **Styling:** Tailwind CSS v4
 - **Brand Logos:** logo.dev API (free tier 500K req/month, token in `NEXT_PUBLIC_LOGO_DEV_TOKEN`)
 - **Hosting:** Vercel (auto-deploys from GitHub master branch)
-- **Testing:** Vitest 4.1.2 + React Testing Library + happy-dom (401 tests passing)
+- **Testing:** Vitest 4.1.2 + React Testing Library + happy-dom (436 tests passing)
 - **Search:** PostgreSQL full-text search (tsvector + trigram) — migration applied, 100 rows indexed. Falls back to Prisma `contains` if tsvector unavailable.
 
 ## Visual Design
@@ -132,8 +132,26 @@ Tiers, strongest first:
 | `UNVERIFIED` | Nothing sourced — no claim displayed |
 
 Precedence: FDA data > hand-written assertion > inferred formulation match.
-Pharma answers are **derived from live `FdaDrug` rows, never cached** — the
-monthly Orange Book refresh needs no invalidation pass.
+Pharma answers shown to a reader are **always derived live from `FdaDrug`
+rows** — the monthly Orange Book refresh needs no invalidation pass.
+
+The stored `equivalenceBasis` column is a **sort key only**, written by the page
+generator so list queries have something to order by. Never trust it for
+display. `EquivalenceBasis` is declared strongest-first and Postgres compares
+enums by declaration order, so `orderBy: { equivalenceBasis: "asc" }` is
+strongest-evidence-first — **that declaration order is load-bearing.**
+
+### Displayed numbers must come from rows, not counters
+
+A recurring bug class in this codebase: a denormalised counter is written once,
+never corrected, and then displayed as fact. It has bitten three times —
+`totalVotes` (fabricated by the seed), `confidenceScore`, and
+`comparisonCount` (incremented on approval, never decremented, so it survives
+unpublishing).
+
+Rule: **counters may be stored for sorting and filtering; anything shown to a
+reader is counted live.** Categories use `_count` with a `status: APPROVED`
+filter; the comparison page recomputes votes via `tallyVotes()`.
 
 ### Clinical safety — non-negotiable
 
@@ -217,7 +235,7 @@ Color tokens: `--background: #fafaf8`, `--navy: #0d1b4a`, `--navy-light: #1e3a7a
 
 ```bash
 npm run dev          # Start dev server (port 3000)
-npm test             # Run Vitest tests (401 tests)
+npm test             # Run Vitest tests (436 tests)
 npm run test:watch   # Watch mode
 npm run build        # Build (includes prisma generate)
 npx prisma db push   # Push schema to database
@@ -331,7 +349,7 @@ See `.env.example` for required variables:
 ## Conventions
 
 - Tests colocated in `__tests__/` directories next to source
-- All 401 tests must pass before pushing
+- All 436 tests must pass before pushing
 - All new comparisons start as PENDING, require admin approval
 - One vote per user per comparison (upsert pattern)
 - Slugs auto-generated from product names with collision suffix
