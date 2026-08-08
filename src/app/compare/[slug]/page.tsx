@@ -89,7 +89,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   // stale or fabricated denormalised counter.
   const live = computeVerdict(tallyVotes(comparison.votes));
 
-  return getComparisonMetadata({
+  const metadata = getComparisonMetadata({
     ...comparison,
     genericPrice: comparison.genericPrice ? Number(comparison.genericPrice) : null,
     nameBrandPrice: comparison.nameBrandPrice ? Number(comparison.nameBrandPrice) : null,
@@ -97,6 +97,23 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     confidenceScore: live.confidenceScore,
     totalVotes: live.totalVotes,
   });
+
+  // Excluding these from the sitemap is not enough — search engines index what
+  // they reach by link. A page whose answer is "we haven't verified this yet"
+  // should not be offered as a search result at all.
+  //
+  // Read from the stored basis rather than resolving live: generateMetadata
+  // would otherwise repeat the FdaDrug query on every request purely to decide
+  // a robots directive, and the generator keeps the column current.
+  const hasSourcedAnswer =
+    comparison.activeIngredient !== null ||
+    comparison.equivalenceBasis !== "UNVERIFIED";
+
+  if (!hasSourcedAnswer) {
+    return { ...metadata, robots: { index: false, follow: true } };
+  }
+
+  return metadata;
 }
 
 export default async function ComparisonPage({ params }: PageProps) {

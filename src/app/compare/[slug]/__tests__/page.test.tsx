@@ -225,6 +225,35 @@ describe("ComparisonPage vote integrity", () => {
     expect(container.textContent ?? "").not.toContain("312");
   });
 
+  // Keeping it out of the sitemap is not enough — Google still indexes what it
+  // finds by link. A page with no answer should say so in its robots directive.
+  it("asks search engines not to index a comparison with no sourced answer", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      comparisonWithStaleCounter() as never
+    );
+
+    const meta = await generateMetadata({
+      params: Promise.resolve({ slug: "kirkland-tuna-vs-bumble-bee-tuna" }),
+    });
+
+    expect(meta.robots).toMatchObject({ index: false });
+  });
+
+  it("allows indexing once the answer is sourced", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      comparisonWithStaleCounter({
+        activeIngredient: "ATORVASTATIN CALCIUM",
+        equivalenceBasis: "REGULATORY_BIOEQUIVALENT",
+      }) as never
+    );
+
+    const meta = await generateMetadata({
+      params: Promise.resolve({ slug: "kirkland-tuna-vs-bumble-bee-tuna" }),
+    });
+
+    expect(meta.robots).toBeUndefined();
+  });
+
   it("does not claim the stale vote count in the indexable meta description", async () => {
     prismaMock.productComparison.findUnique.mockResolvedValue(
       comparisonWithStaleCounter() as never
