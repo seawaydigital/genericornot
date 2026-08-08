@@ -62,6 +62,29 @@ describe("Homepage cold-start behaviour", () => {
     expect(container.textContent ?? "").not.toMatch(/trending/i);
   });
 
+  // comparisonCount is incremented on approval and never decremented, so it
+  // survives unpublishing and keeps advertising comparisons that are no longer
+  // on the site. Counts shown to a reader must come from published rows.
+  it("counts published comparisons rather than a stale stored counter", async () => {
+    const { prisma } = await import("@/lib/db");
+    vi.mocked(prisma.category.findMany).mockResolvedValueOnce([
+      {
+        id: "c1",
+        name: "Health & OTC",
+        slug: "health-otc",
+        icon: "\u{1F48A}",
+        comparisonCount: 33,
+        _count: { comparisons: 2 },
+      },
+    ] as never);
+
+    const { container } = render(await Home());
+    const text = container.textContent ?? "";
+
+    expect(text).not.toContain("33");
+    expect(text).toContain("2");
+  });
+
   it("features comparisons by strength of evidence, not by vote count", async () => {
     const { prisma } = await import("@/lib/db");
     await Home();

@@ -49,8 +49,24 @@ async function getTrendingComparisons() {
 
 async function getCategories() {
   try {
-    const rows = await prisma.category.findMany({ orderBy: { comparisonCount: "desc" } });
-    return rows.map((r) => ({ id: r.id, name: r.name, slug: r.slug, icon: r.icon, comparisonCount: r.comparisonCount }));
+    // Count published comparisons live. The stored comparisonCount is
+    // incremented on approval and never decremented, so it outlives
+    // unpublishing and keeps advertising pages that are no longer on the site.
+    const rows = await prisma.category.findMany({
+      include: {
+        _count: { select: { comparisons: { where: { status: "APPROVED" } } } },
+      },
+    });
+    return rows
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        slug: r.slug,
+        icon: r.icon,
+        comparisonCount: r._count.comparisons,
+      }))
+      .filter((r) => r.comparisonCount > 0)
+      .sort((a, b) => b.comparisonCount - a.comparisonCount);
   } catch { return []; }
 }
 
