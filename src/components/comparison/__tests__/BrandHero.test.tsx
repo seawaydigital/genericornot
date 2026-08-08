@@ -45,9 +45,9 @@ describe("BrandHero", () => {
     expect(screen.getByText("$14.99")).toBeInTheDocument();
   });
 
-  it("renders 'Generic Worth It' badge", () => {
+  it("reports the community experience badge", () => {
     render(<BrandHero {...baseProps} />);
-    expect(screen.getByText("Generic Worth It")).toBeInTheDocument();
+    expect(screen.getByText("Worked the same")).toBeInTheDocument();
   });
 
   it("shows savings in the badge", () => {

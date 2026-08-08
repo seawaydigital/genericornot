@@ -37,9 +37,9 @@ describe("ProductCard", () => {
     expect(screen.getByText(/Costco/)).toBeInTheDocument();
   });
 
-  it("renders 'Generic Worth It' for SAME_QUALITY", () => {
+  it("reports SAME_QUALITY as lived experience", () => {
     render(<ProductCard {...baseProps} />);
-    expect(screen.getByText("Generic Worth It")).toBeInTheDocument();
+    expect(screen.getByText("Worked the same")).toBeInTheDocument();
   });
 
   it("shows savings percentage for SAME_QUALITY with both prices", () => {
@@ -69,8 +69,8 @@ describe("ProductCard", () => {
     expect(screen.queryByText("$14.99")).not.toBeInTheDocument();
   });
 
-  it("renders Stick with Brand for NOT_WORTH_IT", () => {
+  it("reports NOT_WORTH_IT as a noticed difference", () => {
     render(<ProductCard {...baseProps} verdict="NOT_WORTH_IT" />);
-    expect(screen.getByText("Stick with Brand")).toBeInTheDocument();
+    expect(screen.getByText("Noticed a difference")).toBeInTheDocument();
   });
 });

@@ -203,15 +203,15 @@ export default async function ComparisonPage({ params }: PageProps) {
               <div className="grid grid-cols-3 gap-3 text-center text-xs">
                 <div className="glass rounded-2xl p-3">
                   <p className="text-emerald-700 font-semibold text-sm">{voteCounts.sameQuality}</p>
-                  <p className="text-gray-400 mt-0.5">Same Quality</p>
+                  <p className="text-gray-400 mt-0.5">Worked the same</p>
                 </div>
                 <div className="glass rounded-2xl p-3">
                   <p className="text-amber-700 font-semibold text-sm">{voteCounts.closeEnough}</p>
-                  <p className="text-gray-400 mt-0.5">Close Enough</p>
+                  <p className="text-gray-400 mt-0.5">Close enough</p>
                 </div>
                 <div className="glass rounded-2xl p-3">
                   <p className="text-red-700 font-semibold text-sm">{voteCounts.notWorthIt}</p>
-                  <p className="text-gray-400 mt-0.5">Not Worth It</p>
+                  <p className="text-gray-400 mt-0.5">Noticed a difference</p>
                 </div>
               </div>
             )}

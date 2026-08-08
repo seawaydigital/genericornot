@@ -12,9 +12,9 @@ describe("VoteBreakdown", () => {
         totalVotes={10}
       />
     );
-    expect(screen.getByText(/same quality/i)).toBeInTheDocument();
+    expect(screen.getByText(/worked the same/i)).toBeInTheDocument();
     expect(screen.getByText(/close enough/i)).toBeInTheDocument();
-    expect(screen.getByText(/not worth it/i)).toBeInTheDocument();
+    expect(screen.getByText(/noticed a difference/i)).toBeInTheDocument();
     expect(screen.getByText("60%")).toBeInTheDocument();
     expect(screen.getByText("30%")).toBeInTheDocument();
     expect(screen.getByText("10%")).toBeInTheDocument();

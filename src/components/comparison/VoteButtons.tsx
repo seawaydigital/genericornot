@@ -24,7 +24,7 @@ const VOTE_OPTIONS: {
 }[] = [
   {
     value: "SAME_QUALITY",
-    label: "Same Quality",
+    label: "Worked the same",
     emoji: "\ud83d\udc4d",
     selectedClass:
       "bg-emerald-50 border-emerald-300 text-emerald-700",
@@ -33,7 +33,7 @@ const VOTE_OPTIONS: {
   },
   {
     value: "CLOSE_ENOUGH",
-    label: "Close Enough",
+    label: "Close enough",
     emoji: "\ud83e\udd37",
     selectedClass:
       "bg-amber-50 border-amber-300 text-amber-700",
@@ -42,7 +42,7 @@ const VOTE_OPTIONS: {
   },
   {
     value: "NOT_WORTH_IT",
-    label: "Not Worth It",
+    label: "Noticed a difference",
     emoji: "\ud83d\udc4e",
     selectedClass:
       "bg-red-50 border-red-300 text-red-700",
@@ -67,9 +67,9 @@ export function VoteButtons({
       <div className="glass rounded-2xl p-5 text-center">
         <p className="text-gray-500 text-sm">
           <a href="/auth/signin" className="text-[#0d1b4a] hover:underline font-medium">
-            Sign in to vote
+            Sign in to share your experience
           </a>{" "}
-          on this comparison.
+          if you have used this one.
         </p>
       </div>
     );
@@ -103,7 +103,11 @@ export function VoteButtons({
 
   return (
     <div className="space-y-3">
-      <p className="text-gray-500 text-sm font-medium">Cast your vote</p>
+      {/* Whether the products are equivalent is answered by sourced data
+          above. This asks the thing data cannot: how it actually went. */}
+      <p className="text-gray-500 text-sm font-medium">
+        Did the generic work for you?
+      </p>
       <div className="flex flex-col sm:flex-row gap-3">
         {VOTE_OPTIONS.map((option) => {
           const isSelected = currentVote === option.value;
