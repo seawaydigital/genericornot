@@ -17,7 +17,7 @@ Community-driven website where users look up, vote on, and contribute evidence a
 - **Styling:** Tailwind CSS v4
 - **Brand Logos:** logo.dev API (free tier 500K req/month, token in `NEXT_PUBLIC_LOGO_DEV_TOKEN`)
 - **Hosting:** Vercel (auto-deploys from GitHub master branch)
-- **Testing:** Vitest 4.1.2 + React Testing Library + happy-dom (436 tests passing)
+- **Testing:** Vitest 4.1.2 + React Testing Library + happy-dom (461 tests passing)
 - **Search:** PostgreSQL full-text search (tsvector + trigram) — migration applied, 100 rows indexed. Falls back to Prisma `contains` if tsvector unavailable.
 
 ## Visual Design
@@ -79,6 +79,7 @@ src/
     db.ts                 # Prisma client singleton (PrismaNeon adapter)
     auth.ts               # NextAuth config (Google + Facebook providers, conditional on env vars, JWT, Prisma adapter)
     equivalence.ts        # resolveEquivalence() — the page's primary answer + NTI cautions
+    evidence.ts           # resolveEvidenceConfidence() — CONFIRMED requires a citation
     drug-page.ts          # planDrugPage() — brand<->molecule page generation from FDA rows
     integrity.ts          # planIntegrityFix() — reconcile stored counters against Vote rows
     verdict.ts            # tallyVotes() + verdict computation (pure) + savings calculation
@@ -235,7 +236,7 @@ Color tokens: `--background: #fafaf8`, `--navy: #0d1b4a`, `--navy-light: #1e3a7a
 
 ```bash
 npm run dev          # Start dev server (port 3000)
-npm test             # Run Vitest tests (436 tests)
+npm test             # Run Vitest tests (461 tests)
 npm run test:watch   # Watch mode
 npm run build        # Build (includes prisma generate)
 npx prisma db push   # Push schema to database
@@ -253,10 +254,19 @@ npx tsx scripts/promote-admin.ts you@example.com
 ```
 
 ```bash
-# Reconcile stored vote counters against real Vote rows and unpublish
-# comparisons with no sourced equivalence basis. Dry-run by default.
+# Reconcile stored vote counters against real Vote rows, unpublish comparisons
+# with no sourced basis, and downgrade uncited CONFIRMED evidence. Dry-run.
 npx tsx scripts/fix-integrity.ts
 ```
+
+```bash
+# Generate brand<->molecule pages from imported Orange Book data. Dry-run by
+# default; --molecules takes a newline-delimited ranked ingredient list.
+npx tsx scripts/generate-drug-pages.ts --limit 300
+```
+
+**Launch order:** import Orange Book → `fix-integrity.ts --apply` →
+`generate-drug-pages.ts --apply` → submit sitemap.
 
 ⚠️ **The production database still holds the fabricated vote counters.** The
 code no longer produces or displays them, but the stored values remain until
@@ -349,7 +359,7 @@ See `.env.example` for required variables:
 ## Conventions
 
 - Tests colocated in `__tests__/` directories next to source
-- All 436 tests must pass before pushing
+- All 461 tests must pass before pushing
 - All new comparisons start as PENDING, require admin approval
 - One vote per user per comparison (upsert pattern)
 - Slugs auto-generated from product names with collision suffix
