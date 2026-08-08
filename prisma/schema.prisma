@@ -50,6 +50,16 @@ enum EvidenceConfidence {
 /// This is the page's primary answer and is sourced, not voted on. Tiers are
 /// ordered by strength of evidence: a regulator's determination beats a
 /// formulation match, which beats a shared production line.
+///
+/// DECLARATION ORDER IS LOAD-BEARING. Postgres compares enums by the order
+/// their values are declared, so `orderBy: { equivalenceBasis: "asc" }` yields
+/// strongest-evidence-first. Reordering these values silently reorders the
+/// /top-rated listing. Add new tiers at the position matching their strength.
+///
+/// The stored value is a SORT KEY, not the displayed truth. For pharma the
+/// answer shown to a reader is always derived live from FdaDrug rows by
+/// resolveEquivalence(); this column is written by the page generator so that
+/// list queries have something to order by.
 enum EquivalenceBasis {
   /// FDA rates the generic bioequivalent to the brand (Orange Book AB rating).
   REGULATORY_BIOEQUIVALENT

@@ -39,6 +39,41 @@ vi.mock("next/link", () => ({
 
 import Home from "../page";
 
+describe("Homepage cold-start behaviour", () => {
+  // The suggested searches shipped as groceries and household goods. Those
+  // comparisons have no sourced equivalence basis and are unpublished, so
+  // every suggestion led to an empty results page.
+  it("suggests searches that actually resolve to published pages", async () => {
+    const { container } = render(await Home());
+    const text = container.textContent ?? "";
+
+    expect(text).not.toMatch(/paper towels/i);
+    expect(text).not.toMatch(/olive oil/i);
+    expect(text).not.toMatch(/cereal/i);
+  });
+
+  it("suggests drugs, which is what the site can answer", async () => {
+    const { container } = render(await Home());
+    expect(container.textContent ?? "").toMatch(/ibuprofen/i);
+  });
+
+  it("does not headline a vote-ranked section when nothing has votes", async () => {
+    const { container } = render(await Home());
+    expect(container.textContent ?? "").not.toMatch(/trending/i);
+  });
+
+  it("features comparisons by strength of evidence, not by vote count", async () => {
+    const { prisma } = await import("@/lib/db");
+    await Home();
+
+    const calls = vi.mocked(prisma.productComparison.findMany).mock.calls;
+    const orderings = calls.map((call) => JSON.stringify(call[0]?.orderBy ?? {}));
+
+    expect(orderings.some((o) => o.includes("equivalenceBasis"))).toBe(true);
+    expect(orderings.some((o) => o.includes("totalVotes"))).toBe(false);
+  });
+});
+
 describe("Homepage", () => {
   it("renders the hero heading", async () => {
     // Home is an async server component — await it to get the JSX
@@ -59,10 +94,10 @@ describe("Homepage", () => {
     expect(screen.getByRole("search")).toBeInTheDocument();
   });
 
-  it("renders trending section heading", async () => {
+  it("renders the verified comparisons heading", async () => {
     const jsx = await Home();
     render(jsx);
-    expect(screen.getByRole("heading", { name: /popular products/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /verified comparisons/i })).toBeInTheDocument();
   });
 
   it("renders categories section heading", async () => {

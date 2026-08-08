@@ -8,20 +8,30 @@ import Link from "next/link";
 
 export const revalidate = 120;
 
+// Suggestions must resolve to published pages. Groceries and household goods
+// have no sourced equivalence basis and are unpublished, so suggesting them
+// sent every click to an empty results page.
 const POPULAR_SEARCHES = [
   { label: "Ibuprofen", query: "ibuprofen" },
   { label: "Acetaminophen", query: "acetaminophen" },
-  { label: "Paper towels", query: "paper towels" },
-  { label: "Cereal", query: "cereal" },
-  { label: "Olive oil", query: "olive oil" },
-  { label: "Vitamins", query: "vitamins" },
+  { label: "Atorvastatin", query: "atorvastatin" },
+  { label: "Levothyroxine", query: "levothyroxine" },
+  { label: "Omeprazole", query: "omeprazole" },
+  { label: "Metformin", query: "metformin" },
 ];
 
 async function getTrendingComparisons() {
   try {
     const rows = await prisma.productComparison.findMany({
-      where: { status: "APPROVED" },
-      orderBy: { totalVotes: "desc" },
+      // Feature only what we can actually stand behind.
+      where: {
+        status: "APPROVED",
+        equivalenceBasis: { not: "UNVERIFIED" },
+      },
+      // Ranking by totalVotes ordered this arbitrarily while every count was
+      // zero. EquivalenceBasis is declared strongest-first, so ascending puts
+      // the best-evidenced comparisons at the top from day one.
+      orderBy: { equivalenceBasis: "asc" },
       take: 6,
       include: { category: true },
     });

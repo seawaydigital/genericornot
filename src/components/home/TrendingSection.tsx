@@ -21,7 +21,7 @@ export function TrendingSection({ comparisons }: TrendingSectionProps) {
       <div className="flex items-end justify-between mb-8">
         <div className="accent-line">
           <h2 id="trending-heading" className="text-2xl font-semibold text-gray-900 tracking-tight">
-            Popular Products
+            Verified Comparisons
           </h2>
         </div>
         <Link
@@ -33,7 +33,10 @@ export function TrendingSection({ comparisons }: TrendingSectionProps) {
       </div>
 
       {top6.length === 0 ? (
-        <p className="text-gray-400 text-sm">No comparisons yet. Be the first to submit one!</p>
+        <p className="text-gray-400 text-sm">
+          Nothing verified yet — comparisons appear here once their equivalence
+          is backed by a source.
+        </p>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {top6.map((comparison) => (
