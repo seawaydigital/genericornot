@@ -21,7 +21,7 @@ export function SignInForm({ availableProviders }: Props) {
         {/* Header */}
         <div className="text-center">
           <Link href="/" className="text-2xl font-semibold text-[#0d1b4a] tracking-tight">
-            Generic<span className="font-[var(--font-instrument)] italic"> Or </span>Not
+            Generic<span className="font-serif italic"> Or </span>Not
           </Link>
           <h1 className="mt-6 text-xl font-bold text-gray-900">Sign in to your account</h1>
           <p className="mt-2 text-gray-500 text-sm">
@@ -67,7 +67,7 @@ export function SignInForm({ availableProviders }: Props) {
         </div>
 
         {/* Footer */}
-        <p className="text-center text-xs text-gray-400 leading-relaxed">
+        <p className="text-center text-xs text-gray-500 leading-relaxed">
           By signing in, you agree to our{" "}
           <Link href="/terms" className="text-[#0d1b4a] hover:underline">Terms</Link> and{" "}
           <Link href="/privacy" className="text-[#0d1b4a] hover:underline">Privacy Policy</Link>.

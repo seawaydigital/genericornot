@@ -138,7 +138,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
             </div>
             <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{category.name}</h1>
           </div>
-          <p className="text-gray-400 text-sm mt-1 ml-15">
+          <p className="text-gray-500 text-sm mt-1 ml-15">
             {category.comparisonCount}{" "}
             {category.comparisonCount === 1 ? "comparison" : "comparisons"}
           </p>
@@ -150,16 +150,16 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
         </div>
 
         {/* Price disclaimer */}
-        <p className="text-gray-300 text-xs mb-6">
+        <p className="text-gray-500 text-xs mb-6">
           Prices are community-reported and may vary by location.
         </p>
 
         {/* Comparisons grid */}
         {comparisons.length === 0 ? (
           <div className="text-center py-20">
-            <p className="text-gray-400 text-lg">No comparisons found.</p>
+            <p className="text-gray-500 text-lg">No comparisons found.</p>
             {verdict && (
-              <p className="text-gray-300 text-sm mt-2">
+              <p className="text-gray-500 text-sm mt-2">
                 Try removing the verdict filter or{" "}
                 <Link
                   href={`/categories/${slug}`}
@@ -207,7 +207,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
               </Link>
             )}
 
-            <span className="text-gray-400 text-sm px-2">
+            <span className="text-gray-500 text-sm px-2">
               Page {page} of {totalPages}
             </span>
 

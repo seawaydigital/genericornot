@@ -22,7 +22,7 @@ export function Navbar() {
           {/* Logo + desktop nav links */}
           <div className="flex items-center gap-8">
             <Link href="/" className="text-lg font-semibold text-[#0d1b4a] tracking-tight">
-              Generic<span className="font-[var(--font-instrument)] italic text-[#0d1b4a]"> Or </span>Not
+              Generic<span className="font-serif italic text-[#0d1b4a]"> Or </span>Not
             </Link>
             <div className="hidden md:flex items-center gap-6">
               {navLinks.map((link) => (
@@ -41,7 +41,7 @@ export function Navbar() {
           <div className="hidden md:flex items-center gap-3">
             <Link
               href="/search"
-              className="p-2 text-gray-400 hover:text-gray-600 transition-colors"
+              className="p-2 text-gray-500 hover:text-gray-600 transition-colors"
               aria-label="Search"
             >
               <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
@@ -86,7 +86,7 @@ export function Navbar() {
 
           {/* Mobile hamburger */}
           <button
-            className="md:hidden p-2 text-gray-400 hover:text-gray-700 transition-colors"
+            className="md:hidden p-2 text-gray-500 hover:text-gray-700 transition-colors"
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-label="Toggle menu"
           >

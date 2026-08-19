@@ -114,7 +114,7 @@ export default function SubmitPage() {
           <div>
             <label htmlFor="genericPrice" className="block text-sm text-gray-600 mb-1.5">Price (optional)</label>
             <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm">$</span>
               <input id="genericPrice" type="number" min="0" step="0.01" value={form.genericPrice} onChange={(e) => setField("genericPrice", e.target.value)} placeholder="0.00" className={`${inputClasses} pl-7`} />
             </div>
           </div>
@@ -135,7 +135,7 @@ export default function SubmitPage() {
           <div>
             <label htmlFor="nameBrandPrice" className="block text-sm text-gray-600 mb-1.5">Price (optional)</label>
             <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm">$</span>
               <input id="nameBrandPrice" type="number" min="0" step="0.01" value={form.nameBrandPrice} onChange={(e) => setField("nameBrandPrice", e.target.value)} placeholder="0.00" className={`${inputClasses} pl-7`} />
             </div>
           </div>
@@ -151,7 +151,7 @@ export default function SubmitPage() {
         </div>
 
         <fieldset className="glass rounded-2xl p-6 space-y-4">
-          <legend className="text-gray-900 font-semibold px-1">Initial Evidence <span className="text-gray-400 font-normal text-sm">(optional)</span></legend>
+          <legend className="text-gray-900 font-semibold px-1">Initial Evidence <span className="text-gray-500 font-normal text-sm">(optional)</span></legend>
           <p className="text-gray-500 text-sm">Add a note about why you think the generic is or isn&apos;t equivalent.</p>
           <div>
             <label htmlFor="evidenceTitle" className="block text-sm text-gray-600 mb-1.5">Title</label>

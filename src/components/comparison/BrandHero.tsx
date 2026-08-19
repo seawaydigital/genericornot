@@ -62,12 +62,12 @@ export function BrandHero({
           <div className="flex flex-wrap items-center gap-4 mt-5">
             <div className="flex items-center gap-1.5 text-sm">
               <span className="text-gray-900 font-semibold">{confidenceScore}%</span>
-              <span className="text-gray-400">confidence</span>
+              <span className="text-gray-500">confidence</span>
             </div>
             <span className="h-3 w-px bg-gray-200" />
             <div className="flex items-center gap-1.5 text-sm">
               <span className="text-gray-900 font-semibold">{totalVotes}</span>
-              <span className="text-gray-400">vote{totalVotes !== 1 ? "s" : ""}</span>
+              <span className="text-gray-500">vote{totalVotes !== 1 ? "s" : ""}</span>
             </div>
           </div>
 

@@ -56,7 +56,7 @@ export default async function NewPage() {
 
         {comparisons.length === 0 ? (
           <div className="glass rounded-2xl p-12 text-center">
-            <p className="text-gray-400">No comparisons yet. Be the first to submit one!</p>
+            <p className="text-gray-500">No comparisons yet. Be the first to submit one!</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

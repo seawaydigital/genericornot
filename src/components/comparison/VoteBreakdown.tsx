@@ -49,15 +49,15 @@ export function VoteBreakdown({
       <div className="grid grid-cols-3 gap-1 text-xs text-center">
         <div>
           <p className="text-emerald-700 font-semibold">{sameQualityPct}%</p>
-          <p className="text-gray-400 mt-0.5">Same Quality</p>
+          <p className="text-gray-500 mt-0.5">Same Quality</p>
         </div>
         <div>
           <p className="text-amber-700 font-semibold">{closeEnoughPct}%</p>
-          <p className="text-gray-400 mt-0.5">Close Enough</p>
+          <p className="text-gray-500 mt-0.5">Close Enough</p>
         </div>
         <div>
           <p className="text-red-700 font-semibold">{notWorthItPct}%</p>
-          <p className="text-gray-400 mt-0.5">Not Worth It</p>
+          <p className="text-gray-500 mt-0.5">Not Worth It</p>
         </div>
       </div>
     </div>

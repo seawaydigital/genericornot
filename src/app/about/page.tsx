@@ -39,7 +39,7 @@ export default function AboutPage() {
               <span className="font-medium text-gray-900">Verdict</span>
               <span className="font-medium text-gray-900">Threshold</span>
             </div>
-            <div className="flex justify-between items-center"><span className="text-gray-400">Pending</span><span>Fewer than 5 total votes</span></div>
+            <div className="flex justify-between items-center"><span className="text-gray-500">Pending</span><span>Fewer than 5 total votes</span></div>
             <div className="flex justify-between items-center"><span className="text-emerald-700">Same Quality / Close Enough / Not Worth It</span><span>Leading option has &gt;40% of votes</span></div>
             <div className="flex justify-between items-center"><span className="text-amber-700">Mixed</span><span>No single option exceeds 40%</span></div>
           </div>

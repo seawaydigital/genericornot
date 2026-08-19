@@ -47,7 +47,7 @@ export function SubmissionQueue({ initialComparisons }: SubmissionQueueProps) {
       <div className="glass rounded-2xl p-10 text-center">
         <div className="text-4xl mb-3 opacity-40">&#10003;</div>
         <p className="text-gray-700 font-medium">All caught up!</p>
-        <p className="text-gray-400 text-sm mt-1">No pending submissions to review.</p>
+        <p className="text-gray-500 text-sm mt-1">No pending submissions to review.</p>
       </div>
     );
   }
@@ -66,7 +66,7 @@ export function SubmissionQueue({ initialComparisons }: SubmissionQueueProps) {
                 <span>&middot;</span>
                 <span>{comp.genericBrand} ({comp.genericStore}) vs {comp.nameBrand}</span>
               </div>
-              <div className="flex items-center gap-2 mt-1 flex-wrap text-xs text-gray-400">
+              <div className="flex items-center gap-2 mt-1 flex-wrap text-xs text-gray-500">
                 <span>Submitted by {comp.submittedBy ? (<span className="text-gray-500">{comp.submittedBy.name} (@{comp.submittedBy.username})</span>) : "anonymous"}</span>
                 <span>&middot;</span>
                 <span>{formatDate(comp.createdAt)}</span>

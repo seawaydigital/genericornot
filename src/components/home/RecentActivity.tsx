@@ -55,7 +55,7 @@ export function RecentActivity({ evidence, comparisons }: RecentActivityProps) {
 
       {items.length === 0 ? (
         <div className="mt-8 glass rounded-2xl p-8 text-center">
-          <p className="text-gray-400 text-sm">No activity yet. Be the first to contribute!</p>
+          <p className="text-gray-500 text-sm">No activity yet. Be the first to contribute!</p>
         </div>
       ) : (
         <div className="mt-8 glass rounded-2xl divide-y divide-gray-100">
@@ -75,7 +75,7 @@ export function RecentActivity({ evidence, comparisons }: RecentActivityProps) {
                   {item.text}
                 </Link>
               </div>
-              <time dateTime={new Date(item.timestamp).toISOString()} className="shrink-0 text-xs text-gray-300">
+              <time dateTime={new Date(item.timestamp).toISOString()} className="shrink-0 text-xs text-gray-500">
                 {formatRelativeTime(item.timestamp)}
               </time>
             </div>

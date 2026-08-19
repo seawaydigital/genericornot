@@ -111,7 +111,7 @@ export function EvidenceForm({ comparisonId, onEvidenceAdded }: EvidenceFormProp
 
         <div>
           <label htmlFor="evidence-url" className="block text-gray-600 text-sm font-medium mb-1.5">
-            URL <span className="text-gray-400 font-normal">(optional)</span>
+            URL <span className="text-gray-500 font-normal">(optional)</span>
           </label>
           <input id="evidence-url" type="url" value={url} onChange={(e) => setUrl(e.target.value)} className={inputClasses} placeholder="Link to source, video, etc." />
         </div>

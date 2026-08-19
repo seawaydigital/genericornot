@@ -8,7 +8,7 @@ export default function TermsPage() {
       <div className="mx-auto max-w-2xl px-4 md:px-6 py-12 space-y-10">
         <header>
           <h1 className="text-3xl font-bold text-gray-900 tracking-tight">Terms of Service</h1>
-          <p className="mt-2 text-gray-400 text-sm">Last updated: April 2026</p>
+          <p className="mt-2 text-gray-500 text-sm">Last updated: April 2026</p>
         </header>
 
         <section className="space-y-4"><h2 className="text-lg font-semibold text-gray-900">Acceptance of Terms</h2><p className="text-gray-600 text-sm leading-relaxed">By accessing or using GenericOrNot, you agree to be bound by these terms. If you do not agree, please do not use the site.</p></section>
@@ -44,7 +44,7 @@ export default function TermsPage() {
         <section className="space-y-4"><h2 className="text-lg font-semibold text-gray-900">Changes to These Terms</h2><p className="text-gray-600 text-sm leading-relaxed">We may modify these terms at any time. Your continued use constitutes acceptance of the revised terms.</p></section>
 
         <div className="gradient-divider" />
-        <p className="text-gray-400 text-xs">Questions about these terms? <a href="/contact" className="text-[#0d1b4a] hover:text-[#1e3a7a] transition-colors">Contact us</a>.</p>
+        <p className="text-gray-500 text-xs">Questions about these terms? <a href="/contact" className="text-[#0d1b4a] hover:text-[#1e3a7a] transition-colors">Contact us</a>.</p>
       </div>
     </div>
   );
