@@ -29,7 +29,7 @@ export function Footer() {
               <Link
                 key={link.href}
                 href={link.href}
-                className="text-xs text-gray-500 uppercase tracking-wider transition-colors hover:text-gray-600"
+                className="text-xs text-gray-600 uppercase tracking-wider transition-colors hover:text-gray-900"
               >
                 {link.label}
               </Link>

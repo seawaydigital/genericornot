@@ -32,13 +32,13 @@ const verdictConfig: Record<
     icon: "?",
     label: "Mixed Reviews",
     bgClass: "bg-gray-100",
-    textClass: "text-gray-500",
+    textClass: "text-gray-700",
   },
   PENDING: {
     icon: "\u23f3",
     label: "Awaiting Votes",
     bgClass: "bg-gray-100",
-    textClass: "text-gray-500",
+    textClass: "text-gray-700",
   },
 };
 

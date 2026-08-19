@@ -17,7 +17,7 @@ Community-driven website where users look up, vote on, and contribute evidence a
 - **Styling:** Tailwind CSS v4
 - **Brand Logos:** logo.dev API (free tier 500K req/month, token in `NEXT_PUBLIC_LOGO_DEV_TOKEN`)
 - **Hosting:** Vercel (auto-deploys from GitHub master branch)
-- **Testing:** Vitest 4.1.2 + React Testing Library + happy-dom (349 tests passing)
+- **Testing:** Vitest 4.1.2 + React Testing Library + happy-dom (372 tests passing)
 - **Search:** PostgreSQL full-text search (tsvector + trigram) — migration applied, 100 rows indexed. Falls back to Prisma `contains` if tsvector unavailable.
 
 ## Visual Design
@@ -74,7 +74,7 @@ src/
     category/             # CategoryGrid, CategoryFilter
     home/                 # TrendingSection, RecentActivity
     admin/                # SubmissionQueue
-    ui/                   # Badge, Button, Card, ProductIcon, Skeleton
+    ui/                   # Badge, Button, Card, EmptyState, ProductIcon, Skeleton
   lib/
     db.ts                 # Prisma client singleton (PrismaNeon adapter)
     auth.ts               # NextAuth config (Google + Facebook providers, conditional on env vars, JWT, Prisma adapter)
@@ -151,6 +151,15 @@ Custom Tailwind v4 utilities defined via `@utility`:
 - `accent-line` — 40px navy line before section headers
 - `gradient-divider` — full-width gray gradient horizontal rule
 - `animate-fade-up` / `animate-fade-in` — entrance animations with `delay-*` variants
+- `card-lift` — hover lift + shadow for interactive cards
+- `skip-link` — visually hidden until focused; the layout renders one before the navbar
+
+Global rules in `globals.css` (not utilities):
+- `:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible` — one navy
+  focus ring for the whole app, at zero specificity so components can override it
+- `@media (prefers-reduced-motion: reduce)` — neutralises animation, transition, smooth scroll
+- `@theme inline` maps `--font-sans` / `--font-serif` so `font-sans` / `font-serif` resolve to
+  the Next.js font variables
 
 Color tokens: `--background: #fafaf8`, `--navy: #0d1b4a`, `--navy-light: #1e3a7a`
 
@@ -158,7 +167,7 @@ Color tokens: `--background: #fafaf8`, `--navy: #0d1b4a`, `--navy-light: #1e3a7a
 
 ```bash
 npm run dev          # Start dev server (port 3000)
-npm test             # Run Vitest tests (349 tests)
+npm test             # Run Vitest tests (372 tests)
 npm run test:watch   # Watch mode
 npm run build        # Build (includes prisma generate)
 npx prisma db push   # Push schema to database
@@ -261,12 +270,17 @@ See `.env.example` for required variables:
 ## Conventions
 
 - Tests colocated in `__tests__/` directories next to source
-- All 349 tests must pass before pushing
+- All 372 tests must pass before pushing
 - All new comparisons start as PENDING, require admin approval
 - One vote per user per comparison (upsert pattern)
 - Slugs auto-generated from product names with collision suffix
 - Brand-first UX: cards lead with name brand, show generic status as indicator
 - `tsconfig.json` excludes `prisma/` directory from TypeScript build checks (seed.ts uses different import patterns)
 - CSS uses `@utility` directives in globals.css for custom Tailwind v4 classes
-- Navy (`#0d1b4a`) for accent/links, grays for text hierarchy (900/700/500/400/300)
+- Navy (`#0d1b4a`) for accent/links. Gray text hierarchy carries a rule, not just a palette:
+  **900** headings, **700** body, **600** secondary, **500** meta — and **500 is the floor for
+  any text**. `gray-400` (2.85:1) and `gray-300` (1.9:1) fail WCAG AA on the off-white
+  background, so they are reserved for borders, dividers, and separators only.
+- Use `font-serif` for the Instrument Serif accent. Never `font-[var(--font-instrument)]` —
+  Tailwind v4 parses that as a font-weight and the serif silently never applies.
 - Sign-in links point to `/auth/signin`, not `/api/auth/signin`

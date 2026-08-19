@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ProductCard } from "@/components/comparison/ProductCard";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 interface TrendingComparison {
   id: string; slug: string;
@@ -33,7 +34,12 @@ export function TrendingSection({ comparisons }: TrendingSectionProps) {
       </div>
 
       {top6.length === 0 ? (
-        <p className="text-gray-500 text-sm">No comparisons yet. Be the first to submit one!</p>
+        <EmptyState
+          icon="🔍"
+          title="No comparisons yet"
+          description="Popular products show up here once the community starts voting."
+          action={{ label: "Submit a comparison", href: "/submit" }}
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {top6.map((comparison) => (

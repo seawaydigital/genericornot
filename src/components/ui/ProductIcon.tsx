@@ -37,7 +37,9 @@ export function ProductIcon({
       {logoUrl ? (
         <Image
           src={logoUrl}
-          alt={brandName ?? "brand logo"}
+          // The brand name is always rendered as text beside this icon, so the
+          // logo is decorative and announcing it again is just noise.
+          alt=""
           width={sizePx[size]}
           height={sizePx[size]}
           className="object-contain rounded-xl"

@@ -52,13 +52,13 @@ describe("VerdictBadge", () => {
     it("uses neutral variant for MIXED", () => {
       const { container } = render(<VerdictBadge verdict="MIXED" />);
       const badge = container.querySelector("span");
-      expect(badge?.className).toContain("text-gray-500");
+      expect(badge?.className).toContain("text-gray-700");
     });
 
     it("uses neutral variant for PENDING", () => {
       const { container } = render(<VerdictBadge verdict="PENDING" />);
       const badge = container.querySelector("span");
-      expect(badge?.className).toContain("text-gray-500");
+      expect(badge?.className).toContain("text-gray-700");
     });
   });
 

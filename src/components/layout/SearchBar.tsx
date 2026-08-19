@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, FormEvent } from "react";
+import { useRef, useState, FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
 interface PopularChip {
@@ -15,6 +15,7 @@ interface SearchBarProps {
 
 export function SearchBar({ popular, className = "" }: SearchBarProps) {
   const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -27,6 +28,11 @@ export function SearchBar({ popular, className = "" }: SearchBarProps) {
 
   function handleChipClick(chipQuery: string) {
     router.push(`/search?q=${encodeURIComponent(chipQuery)}`);
+  }
+
+  function handleClear() {
+    setQuery("");
+    inputRef.current?.focus();
   }
 
   return (
@@ -49,26 +55,52 @@ export function SearchBar({ popular, className = "" }: SearchBarProps) {
             </svg>
           </div>
           <input
+            ref={inputRef}
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search comparisons"
             placeholder="Find your favorite generic (e.g. Ibuprofen, Greek Yogurt)..."
-            className="block w-full rounded-2xl border border-gray-200 bg-white py-3.5 pl-12 pr-4 text-gray-900 placeholder-gray-400 focus:border-[#0d1b4a]/30 focus:outline-none focus:ring-2 focus:ring-[#0d1b4a]/10 transition-all duration-200"
+            className={`block w-full rounded-2xl border border-gray-200 bg-white py-3.5 pl-12 text-gray-900 placeholder-gray-500 focus:border-[#0d1b4a]/30 focus:outline-none focus:ring-2 focus:ring-[#0d1b4a]/10 transition-all duration-200 ${
+              query ? "pr-11" : "pr-4"
+            }`}
           />
+          {query && (
+            <button
+              type="button"
+              onClick={handleClear}
+              aria-label="Clear search"
+              className="absolute inset-y-0 right-0 flex items-center pr-4 text-gray-500 transition-colors hover:text-gray-900"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" />
+              </svg>
+            </button>
+          )}
         </div>
       </form>
 
       {popular && popular.length > 0 && (
-        <div className="mt-4 flex flex-wrap justify-center gap-2">
-          {popular.map((chip) => (
-            <button
-              key={chip.query}
-              onClick={() => handleChipClick(chip.query)}
-              className="rounded-full bg-gray-100 px-3.5 py-1 text-sm text-gray-500 transition-all duration-200 hover:bg-gray-200 hover:text-gray-700"
-            >
-              {chip.label}
-            </button>
-          ))}
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <span id="popular-searches-label" className="text-sm text-gray-500">
+            Popular:
+          </span>
+          <ul
+            aria-labelledby="popular-searches-label"
+            className="flex flex-wrap justify-center gap-2"
+          >
+            {popular.map((chip) => (
+              <li key={chip.query}>
+                <button
+                  type="button"
+                  onClick={() => handleChipClick(chip.query)}
+                  className="rounded-full bg-gray-100 px-3.5 py-1 text-sm text-gray-600 transition-colors hover:bg-gray-200 hover:text-gray-900"
+                >
+                  {chip.label}
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </div>

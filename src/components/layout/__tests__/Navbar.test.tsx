@@ -1,5 +1,6 @@
-import { render, screen } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("next-auth/react", () => ({
   useSession: vi.fn(() => ({ data: null, status: "unauthenticated" })),
@@ -7,9 +8,11 @@ vi.mock("next-auth/react", () => ({
   signOut: vi.fn(),
 }));
 
+const mockUsePathname = vi.fn(() => "/");
+
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn(() => ({ push: vi.fn() })),
-  usePathname: vi.fn(() => "/"),
+  usePathname: () => mockUsePathname(),
 }));
 
 vi.mock("next/link", () => ({
@@ -18,47 +21,135 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { useSession } from "next-auth/react";
 import { Navbar } from "../Navbar";
 
+const signedIn = {
+  data: { user: { name: "Andrew", username: "andrew-austin-468", image: null } },
+  status: "authenticated",
+};
+
+beforeEach(() => {
+  vi.mocked(useSession).mockReturnValue({ data: null, status: "unauthenticated" } as never);
+  mockUsePathname.mockReturnValue("/");
+});
+
 describe("Navbar", () => {
-  it("renders the logo with correct text", () => {
+  it("renders the logo linking home", () => {
     render(<Navbar />);
     const logo = screen.getByRole("link", { name: /generic\s*or\s*not/i });
-    expect(logo).toBeInTheDocument();
     expect(logo).toHaveAttribute("href", "/");
   });
 
-  it("renders Explore nav link", () => {
+  it.each([
+    ["Categories", "/categories"],
+    ["Top Rated", "/top-rated"],
+    ["New", "/new"],
+    ["About", "/about"],
+    ["Contribute", "/submit"],
+  ])("links %s to %s", (label, href) => {
     render(<Navbar />);
-    const link = screen.getAllByRole("link", { name: /explore/i })[0];
-    expect(link).toBeInTheDocument();
-    expect(link).toHaveAttribute("href", "/categories");
+    const link = screen.getAllByRole("link", { name: label })[0];
+    expect(link).toHaveAttribute("href", href);
   });
 
-  it("renders Categories nav link", () => {
+  it("surfaces Top Rated and New, which were previously unreachable", () => {
     render(<Navbar />);
-    const links = screen.getAllByRole("link", { name: /categories/i });
-    expect(links.length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("link", { name: "Top Rated" })[0]).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "New" })[0]).toBeInTheDocument();
   });
 
-  it("renders About nav link", () => {
+  it("does not render duplicate links to the same destination", () => {
     render(<Navbar />);
-    const link = screen.getAllByRole("link", { name: /about/i })[0];
-    expect(link).toBeInTheDocument();
-    expect(link).toHaveAttribute("href", "/about");
+    const hrefs = screen
+      .getAllByRole("link")
+      .map((el) => el.getAttribute("href"))
+      .filter((href): href is string => href !== null && href !== "/auth/signin");
+    expect(new Set(hrefs).size).toBe(hrefs.length);
   });
 
-  it("renders Sign In link when not authenticated", () => {
+  it("marks the current route with aria-current", () => {
+    mockUsePathname.mockReturnValue("/categories");
     render(<Navbar />);
-    const signInLinks = screen.getAllByRole("link", { name: /sign in/i });
-    expect(signInLinks.length).toBeGreaterThan(0);
-    expect(signInLinks[0]).toHaveAttribute("href", "/auth/signin");
+    expect(screen.getAllByRole("link", { name: "Categories" })[0]).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("link", { name: "About" })[0]).not.toHaveAttribute("aria-current");
   });
 
-  it("renders Contribute link", () => {
+  it("marks a nested route as active", () => {
+    mockUsePathname.mockReturnValue("/categories/grocery");
     render(<Navbar />);
-    const contributeLinks = screen.getAllByRole("link", { name: /contribute/i });
-    expect(contributeLinks.length).toBeGreaterThan(0);
-    expect(contributeLinks[0]).toHaveAttribute("href", "/submit");
+    expect(screen.getAllByRole("link", { name: "Categories" })[0]).toHaveAttribute("aria-current", "page");
+  });
+
+  it("renders Sign In when not authenticated", () => {
+    render(<Navbar />);
+    const signIn = screen.getAllByRole("link", { name: /sign in/i })[0];
+    expect(signIn).toHaveAttribute("href", "/auth/signin");
+  });
+
+  describe("account menu", () => {
+    beforeEach(() => {
+      vi.mocked(useSession).mockReturnValue(signedIn as never);
+    });
+
+    it("is closed until clicked", () => {
+      render(<Navbar />);
+      expect(screen.getByRole("button", { name: /andrew/i })).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    });
+
+    it("opens on click rather than hover, so touch and keyboard can reach it", async () => {
+      const user = userEvent.setup();
+      render(<Navbar />);
+      await user.click(screen.getByRole("button", { name: /andrew/i }));
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /andrew/i })).toHaveAttribute("aria-expanded", "true");
+    });
+
+    it("closes on Escape", async () => {
+      const user = userEvent.setup();
+      render(<Navbar />);
+      await user.click(screen.getByRole("button", { name: /andrew/i }));
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    });
+
+    it("closes when clicking outside", async () => {
+      const user = userEvent.setup();
+      render(<Navbar />);
+      await user.click(screen.getByRole("button", { name: /andrew/i }));
+      fireEvent.mouseDown(document.body);
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    });
+
+    it("offers profile and sign out", async () => {
+      const user = userEvent.setup();
+      render(<Navbar />);
+      await user.click(screen.getByRole("button", { name: /andrew/i }));
+      expect(screen.getByRole("menuitem", { name: /your profile/i })).toHaveAttribute(
+        "href",
+        "/user/andrew-austin-468"
+      );
+      expect(screen.getByRole("menuitem", { name: /sign out/i })).toBeInTheDocument();
+    });
+  });
+
+  describe("mobile menu", () => {
+    it("reports its expanded state", async () => {
+      const user = userEvent.setup();
+      render(<Navbar />);
+      const toggle = screen.getByRole("button", { name: /toggle menu/i });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+    });
+
+    it("includes a search field, which mobile previously had no access to", async () => {
+      const user = userEvent.setup();
+      render(<Navbar />);
+      expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: /toggle menu/i }));
+      expect(screen.getByRole("searchbox")).toBeInTheDocument();
+    });
   });
 });

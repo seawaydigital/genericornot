@@ -73,4 +73,24 @@ describe("ProductCard", () => {
     render(<ProductCard {...baseProps} verdict="NOT_WORTH_IT" />);
     expect(screen.getByText("Stick with Brand")).toBeInTheDocument();
   });
+  it("shows the generic product name, not just the brand and store", () => {
+    render(<ProductCard {...baseProps} />);
+    expect(screen.getByText("Ibuprofen 200mg")).toBeInTheDocument();
+  });
+
+  it("shows both prices so the comparison is legible at a glance", () => {
+    render(<ProductCard {...baseProps} />);
+    expect(screen.getByText("$14.99")).toBeInTheDocument();
+    expect(screen.getByText("$8.99")).toBeInTheDocument();
+  });
+
+  it("omits the generic price when it is missing", () => {
+    render(<ProductCard {...baseProps} genericPrice={null} />);
+    expect(screen.queryByText("$8.99")).not.toBeInTheDocument();
+  });
+
+  it("uses a singular vote label for a single vote", () => {
+    render(<ProductCard {...baseProps} totalVotes={1} />);
+    expect(screen.getByText(/\b1 vote\b/)).toBeInTheDocument();
+  });
 });

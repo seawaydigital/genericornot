@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { CategoryFilter } from "@/components/category/CategoryFilter";
 import { ProductCard } from "@/components/comparison/ProductCard";
+import { EmptyState } from "@/components/ui/EmptyState";
 import Link from "next/link";
 
 export const revalidate = 300;
@@ -156,10 +157,19 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
 
         {/* Comparisons grid */}
         {comparisons.length === 0 ? (
-          <div className="text-center py-20">
-            <p className="text-gray-500 text-lg">No comparisons found.</p>
+          <div className="py-8">
+            <EmptyState
+              icon="🔎"
+              title="No comparisons found"
+              description={
+                verdict
+                  ? "No comparisons in this category match that verdict yet."
+                  : "This category does not have any comparisons yet."
+              }
+              action={{ label: "Submit a comparison", href: "/submit" }}
+            />
             {verdict && (
-              <p className="text-gray-500 text-sm mt-2">
+              <p className="text-gray-500 text-sm mt-3 text-center">
                 Try removing the verdict filter or{" "}
                 <Link
                   href={`/categories/${slug}`}
