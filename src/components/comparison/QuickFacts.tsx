@@ -70,7 +70,9 @@ export function QuickFacts({ evidence }: QuickFactsProps) {
               key={fact.label}
               className="flex flex-col items-center gap-2 bg-gray-50 rounded-xl p-3 text-center"
             >
-              <span className="text-emerald-600 font-bold text-lg">{fact.icon}</span>
+              <span className="text-emerald-700 font-bold text-lg" aria-hidden="true">
+                {fact.icon}
+              </span>
               <span className="text-gray-600 text-xs font-medium leading-snug">{fact.label}</span>
               <span className={`text-xs ${badge.color}`}>{badge.label}</span>
             </div>

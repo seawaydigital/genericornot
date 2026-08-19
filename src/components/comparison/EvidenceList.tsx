@@ -40,11 +40,11 @@ const evidenceTypeConfig: Record<string, { label: string; color: string }> = {
   },
   OTHER: {
     label: "Other",
-    color: "bg-gray-100 text-gray-500",
+    color: "bg-gray-100 text-gray-700",
   },
 };
 
-const fallbackType = { label: "Evidence", color: "bg-gray-100 text-gray-500" };
+const fallbackType = { label: "Evidence", color: "bg-gray-100 text-gray-700" };
 
 const confidenceConfig: Record<string, { label: string; color: string }> = {
   CONFIRMED: {
@@ -57,7 +57,7 @@ const confidenceConfig: Record<string, { label: string; color: string }> = {
   },
   UNVERIFIED: {
     label: "Unverified",
-    color: "bg-gray-100 text-gray-500",
+    color: "bg-gray-100 text-gray-700",
   },
 };
 

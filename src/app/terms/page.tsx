@@ -21,11 +21,11 @@ export default function TermsPage() {
           <h2 className="text-lg font-semibold text-gray-900">User Conduct</h2>
           <p className="text-gray-600 text-sm leading-relaxed mb-3">When contributing to GenericOrNot, you agree not to:</p>
           <ul className="text-gray-600 text-sm leading-relaxed space-y-2 list-none">
-            <li className="flex gap-2"><span className="text-red-500/60 shrink-0">-</span><span>Submit false, misleading, or spam content</span></li>
-            <li className="flex gap-2"><span className="text-red-500/60 shrink-0">-</span><span>Manipulate votes through multiple accounts or automated means</span></li>
-            <li className="flex gap-2"><span className="text-red-500/60 shrink-0">-</span><span>Harass, defame, or impersonate other users</span></li>
-            <li className="flex gap-2"><span className="text-red-500/60 shrink-0">-</span><span>Attempt to disrupt the service or access it through unauthorized means</span></li>
-            <li className="flex gap-2"><span className="text-red-500/60 shrink-0">-</span><span>Submit content that infringes on intellectual property rights</span></li>
+            <li className="flex gap-2"><span className="text-red-600 shrink-0" aria-hidden="true">-</span><span>Submit false, misleading, or spam content</span></li>
+            <li className="flex gap-2"><span className="text-red-600 shrink-0" aria-hidden="true">-</span><span>Manipulate votes through multiple accounts or automated means</span></li>
+            <li className="flex gap-2"><span className="text-red-600 shrink-0" aria-hidden="true">-</span><span>Harass, defame, or impersonate other users</span></li>
+            <li className="flex gap-2"><span className="text-red-600 shrink-0" aria-hidden="true">-</span><span>Attempt to disrupt the service or access it through unauthorized means</span></li>
+            <li className="flex gap-2"><span className="text-red-600 shrink-0" aria-hidden="true">-</span><span>Submit content that infringes on intellectual property rights</span></li>
           </ul>
         </section>
 
