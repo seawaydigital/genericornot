@@ -16,6 +16,13 @@ vi.mock("@/lib/rate-limit", () => ({
   submissionLimiter: { check: vi.fn(() => ({ success: true, remaining: 4, resetAt: new Date() })) },
 }));
 
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+}));
+
+import { revalidatePath } from "next/cache";
+const mockRevalidatePath = vi.mocked(revalidatePath);
+
 import { getServerSession } from "next-auth";
 const mockGetServerSession = vi.mocked(getServerSession);
 
@@ -92,6 +99,25 @@ const mockEvidenceWithUser = {
 };
 
 describe("POST /api/evidence", () => {
+  // The comparison page is served from the ISR cache; new evidence must
+  // invalidate it or the contributor cannot see their own submission.
+  it("revalidates the comparison page after new evidence", async () => {
+    mockGetServerSession.mockResolvedValue(mockSession);
+    prismaMock.productComparison.findUnique.mockResolvedValue(mockComparison);
+    prismaMock.evidence.create.mockResolvedValue(mockEvidenceWithUser as never);
+
+    await POST(
+      makePostRequest({
+        comparisonId: "comp-1",
+        type: "INGREDIENT_COMPARISON",
+        title: "Same label",
+        content: "Identical ingredient list on both boxes.",
+      })
+    );
+
+    expect(mockRevalidatePath).toHaveBeenCalledWith(`/compare/${mockComparison.slug}`);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
   });

@@ -16,6 +16,13 @@ vi.mock("@/lib/rate-limit", () => ({
   evidenceLimiter: { check: vi.fn(() => ({ success: true, remaining: 9, resetAt: new Date() })) },
 }));
 
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+}));
+
+import { revalidatePath } from "next/cache";
+const mockRevalidatePath = vi.mocked(revalidatePath);
+
 import { getServerSession } from "next-auth";
 const mockGetServerSession = vi.mocked(getServerSession);
 
@@ -82,6 +89,20 @@ const mockOldUser = {
 };
 
 describe("POST /api/votes", () => {
+  // The comparison page is served from the ISR cache; a fresh vote must
+  // invalidate it or the reader's own vote vanishes on reload.
+  it("revalidates the comparison page after a vote", async () => {
+    mockGetServerSession.mockResolvedValue(mockSession);
+    prismaMock.productComparison.findUnique.mockResolvedValue(mockApprovedComparison);
+    prismaMock.vote.upsert.mockResolvedValue(mockVote);
+    prismaMock.vote.groupBy.mockResolvedValue([] as never);
+    prismaMock.productComparison.update.mockResolvedValue(mockApprovedComparison);
+
+    await POST(makePostRequest({ comparisonId: "comp-1", value: "SAME_QUALITY" }));
+
+    expect(mockRevalidatePath).toHaveBeenCalledWith(`/compare/${mockApprovedComparison.slug}`);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     // Default: user exists and is old enough to vote

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -88,6 +89,9 @@ export async function POST(req: NextRequest) {
       },
     },
   });
+
+  // The comparison page is ISR-cached; drop it so the contribution shows.
+  revalidatePath(`/compare/${comparison.slug}`);
 
   return NextResponse.json({ evidence }, { status: 201 });
 }

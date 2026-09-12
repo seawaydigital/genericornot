@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -122,6 +123,9 @@ export async function POST(req: NextRequest) {
       totalVotes: result.totalVotes,
     },
   });
+
+  // The comparison page is ISR-cached; drop it so the new tally shows.
+  revalidatePath(`/compare/${comparison.slug}`);
 
   return NextResponse.json({
     vote,
