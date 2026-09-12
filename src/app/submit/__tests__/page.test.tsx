@@ -58,7 +58,7 @@ describe("SubmitPage", () => {
   it("shows submission form when authenticated", () => {
     mockUseSession.mockReturnValue({
       data: {
-        user: { id: "user-1", name: "Test User", email: "test@example.com" },
+        user: { id: "user-1", name: "Test User", email: "test@example.com", role: "USER", username: "test-123" },
         expires: "2099-01-01",
       },
       status: "authenticated",
@@ -77,7 +77,7 @@ describe("SubmitPage", () => {
   it("shows submit button when authenticated", () => {
     mockUseSession.mockReturnValue({
       data: {
-        user: { id: "user-1", name: "Test User", email: "test@example.com" },
+        user: { id: "user-1", name: "Test User", email: "test@example.com", role: "USER", username: "test-123" },
         expires: "2099-01-01",
       },
       status: "authenticated",

@@ -22,7 +22,6 @@ interface ProductCardProps {
 
 export function ProductCard({
   slug,
-  genericProductName,
   genericBrand,
   genericStore,
   genericPrice,

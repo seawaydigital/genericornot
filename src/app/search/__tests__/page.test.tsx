@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
+import { makeComparison } from "@/test/fixtures";
 
 // Mock search utility so no DB connection is needed
 vi.mock("@/lib/search", () => ({
@@ -49,26 +50,22 @@ describe("SearchPage", () => {
     vi.mocked(searchComparisons).mockResolvedValueOnce({
       results: [
         {
-          id: "1",
-          slug: "ibuprofen-vs-advil",
-          genericProductName: "Ibuprofen",
-          genericBrand: "CVS",
-          genericStore: "CVS",
+          ...makeComparison({
+            id: "1",
+            slug: "ibuprofen-vs-advil",
+            genericProductName: "Ibuprofen",
+            genericBrand: "CVS",
+            genericStore: "CVS",
+            genericPrice: null,
+            nameBrandProductName: "Advil",
+            nameBrand: "Advil",
+            nameBrandPrice: null,
+            verdict: "SAME_QUALITY",
+            confidenceScore: 80,
+            totalVotes: 20,
+          }),
           genericPrice: null,
-          genericImageUrl: null,
-          nameBrandProductName: "Advil",
-          nameBrand: "Advil",
           nameBrandPrice: null,
-          nameBrandImageUrl: null,
-          verdict: "SAME_QUALITY",
-          confidenceScore: 80,
-          totalVotes: 20,
-          categoryId: "cat-1",
-          status: "APPROVED",
-          rejectionReason: null,
-          submittedById: null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
           category: { id: "cat-1", name: "Medicine", slug: "medicine", icon: "💊", comparisonCount: 5 },
         },
       ],

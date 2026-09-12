@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prismaMock } from "@/test/mock-prisma";
+import { makeComparison } from "@/test/fixtures";
 import { NextRequest } from "next/server";
 
 vi.mock("next-auth", () => ({
@@ -68,26 +69,28 @@ const mockSubmittedBy = {
 };
 
 const mockPendingComparison = {
-  id: "comp-1",
-  slug: "generic-cereal-vs-frosted-flakes",
-  genericProductName: "Generic Cereal",
-  genericBrand: "Store Brand",
-  genericStore: "Walmart",
-  genericPrice: 2.99,
-  genericImageUrl: null,
-  nameBrandProductName: "Frosted Flakes",
-  nameBrand: "Kellogg's",
-  nameBrandPrice: 4.99,
-  nameBrandImageUrl: null,
-  categoryId: "cat-1",
-  verdict: "PENDING" as const,
-  confidenceScore: 0,
-  totalVotes: 0,
-  status: "PENDING" as const,
-  rejectionReason: null,
-  submittedById: "user-2",
-  createdAt: new Date("2026-04-01"),
-  updatedAt: new Date("2026-04-01"),
+  ...makeComparison({
+    id: "comp-1",
+    slug: "generic-cereal-vs-frosted-flakes",
+    genericProductName: "Generic Cereal",
+    genericBrand: "Store Brand",
+    genericStore: "Walmart",
+    genericPrice: 2.99,
+    genericImageUrl: null,
+    nameBrandProductName: "Frosted Flakes",
+    nameBrand: "Kellogg's",
+    nameBrandPrice: 4.99,
+    nameBrandImageUrl: null,
+    categoryId: "cat-1",
+    verdict: "PENDING",
+    confidenceScore: 0,
+    totalVotes: 0,
+    status: "PENDING",
+    rejectionReason: null,
+    submittedById: "user-2",
+    createdAt: new Date("2026-04-01"),
+    updatedAt: new Date("2026-04-01"),
+  }),
   submittedBy: mockSubmittedBy,
   category: mockCategory,
 };

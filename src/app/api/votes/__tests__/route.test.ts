@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { prismaMock } from "@/test/mock-prisma";
+import { prismaMock, asMock } from "@/test/mock-prisma";
+import { makeComparison } from "@/test/fixtures";
 import { NextRequest } from "next/server";
 
 vi.mock("next-auth", () => ({
@@ -52,26 +53,28 @@ const mockSession = {
 };
 
 const mockApprovedComparison = {
-  id: "comp-1",
-  slug: "generic-cereal-vs-frosted-flakes",
-  genericProductName: "Generic Cereal",
-  genericBrand: "Store Brand",
-  genericStore: "Walmart",
-  genericPrice: 2.99,
-  genericImageUrl: null,
-  nameBrandProductName: "Frosted Flakes",
-  nameBrand: "Kellogg's",
-  nameBrandPrice: 4.99,
-  nameBrandImageUrl: null,
-  categoryId: "cat-1",
-  verdict: "PENDING" as const,
-  confidenceScore: 0,
-  totalVotes: 0,
-  status: "APPROVED" as const,
-  rejectionReason: null,
-  submittedById: "user-2",
-  createdAt: new Date("2026-04-01"),
-  updatedAt: new Date("2026-04-01"),
+  ...makeComparison({
+    id: "comp-1",
+    slug: "generic-cereal-vs-frosted-flakes",
+    genericProductName: "Generic Cereal",
+    genericBrand: "Store Brand",
+    genericStore: "Walmart",
+    genericPrice: 2.99,
+    genericImageUrl: null,
+    nameBrandProductName: "Frosted Flakes",
+    nameBrand: "Kellogg's",
+    nameBrandPrice: 4.99,
+    nameBrandImageUrl: null,
+    categoryId: "cat-1",
+    verdict: "PENDING",
+    confidenceScore: 0,
+    totalVotes: 0,
+    status: "APPROVED",
+    rejectionReason: null,
+    submittedById: "user-2",
+    createdAt: new Date("2026-04-01"),
+    updatedAt: new Date("2026-04-01"),
+  }),
 };
 
 const mockVote = {
@@ -95,7 +98,7 @@ describe("POST /api/votes", () => {
     mockGetServerSession.mockResolvedValue(mockSession);
     prismaMock.productComparison.findUnique.mockResolvedValue(mockApprovedComparison);
     prismaMock.vote.upsert.mockResolvedValue(mockVote);
-    prismaMock.vote.groupBy.mockResolvedValue([] as never);
+    asMock(prismaMock.vote.groupBy).mockResolvedValue([] as never);
     prismaMock.productComparison.update.mockResolvedValue(mockApprovedComparison);
 
     await POST(makePostRequest({ comparisonId: "comp-1", value: "SAME_QUALITY" }));
@@ -184,7 +187,7 @@ describe("POST /api/votes", () => {
     mockGetServerSession.mockResolvedValue(mockSession);
     prismaMock.productComparison.findUnique.mockResolvedValue(mockApprovedComparison);
     prismaMock.vote.upsert.mockResolvedValue(mockVote);
-    prismaMock.vote.groupBy.mockResolvedValue([
+    asMock(prismaMock.vote.groupBy).mockResolvedValue([
       { value: "SAME_QUALITY", _count: 3 },
       { value: "CLOSE_ENOUGH", _count: 1 },
       { value: "NOT_WORTH_IT", _count: 1 },
@@ -219,7 +222,7 @@ describe("POST /api/votes", () => {
     mockGetServerSession.mockResolvedValue(mockSession);
     prismaMock.productComparison.findUnique.mockResolvedValue(mockApprovedComparison);
     prismaMock.vote.upsert.mockResolvedValue({ ...mockVote, value: "NOT_WORTH_IT" as const });
-    prismaMock.vote.groupBy.mockResolvedValue([
+    asMock(prismaMock.vote.groupBy).mockResolvedValue([
       { value: "SAME_QUALITY", _count: 2 },
       { value: "NOT_WORTH_IT", _count: 5 },
     ] as never);

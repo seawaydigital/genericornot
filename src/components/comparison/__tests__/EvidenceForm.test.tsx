@@ -15,7 +15,7 @@ describe("EvidenceForm", () => {
     vi.resetAllMocks();
     // Default: authenticated
     mockUseSession.mockReturnValue({
-      data: { user: { id: "user-1", name: "Test User" }, expires: "2099-01-01" },
+      data: { user: { id: "user-1", name: "Test User", role: "USER", username: "test-123" }, expires: "2099-01-01" },
       status: "authenticated",
       update: vi.fn(),
     });

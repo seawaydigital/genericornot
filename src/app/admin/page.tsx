@@ -40,7 +40,7 @@ export default async function AdminPage() {
   const pending = await getPendingComparisons();
 
   // Serialize for client component (Decimal -> null-safe number)
-  const comparisons = pending.map((c: any) => ({
+  const comparisons = pending.map((c) => ({
     id: c.id,
     genericProductName: c.genericProductName,
     genericBrand: c.genericBrand,

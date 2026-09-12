@@ -5,7 +5,7 @@ import { requireAdmin } from "@/lib/admin";
 const VALID_ACTIONS = ["approve", "reject"] as const;
 type AdminAction = (typeof VALID_ACTIONS)[number];
 
-export async function GET(_req: NextRequest) {
+export async function GET() {
   const result = await requireAdmin();
   if ("error" in result) {
     return NextResponse.json({ error: result.error }, { status: result.status });

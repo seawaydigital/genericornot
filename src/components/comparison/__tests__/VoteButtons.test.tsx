@@ -20,7 +20,7 @@ describe("VoteButtons", () => {
     );
     // Default: authenticated
     mockUseSession.mockReturnValue({
-      data: { user: { id: "user-1", name: "Test User" }, expires: "2099-01-01" },
+      data: { user: { id: "user-1", name: "Test User", role: "USER", username: "test-123" }, expires: "2099-01-01" },
       status: "authenticated",
       update: vi.fn(),
     });
@@ -41,9 +41,7 @@ describe("VoteButtons", () => {
   });
 
   it("highlights user's current vote when initialVote is set", () => {
-    const { container } = render(
-      <VoteButtons comparisonId="cmp-1" initialVote="SAME_QUALITY" />
-    );
+    render(<VoteButtons comparisonId="cmp-1" initialVote="SAME_QUALITY" />);
     const sameQualityBtn = screen.getByRole("button", { name: /worked the same/i });
     expect(sameQualityBtn.className).toContain("emerald");
   });

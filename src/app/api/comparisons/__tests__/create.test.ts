@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prismaMock } from "@/test/mock-prisma";
+import { makeComparison } from "@/test/fixtures";
 import { NextRequest } from "next/server";
 
 vi.mock("next-auth", () => ({
@@ -38,26 +39,28 @@ const validBody = {
 };
 
 const mockCreatedComparison = {
-  id: "comp-new",
-  slug: "great-value-cereal-vs-frosted-flakes",
-  genericProductName: "Great Value Cereal",
-  genericBrand: "Great Value",
-  genericStore: "Walmart",
-  genericPrice: null,
-  genericImageUrl: null,
-  nameBrandProductName: "Frosted Flakes",
-  nameBrand: "Kellogg's",
-  nameBrandPrice: null,
-  nameBrandImageUrl: null,
-  categoryId: "cat-1",
-  verdict: "PENDING" as const,
-  confidenceScore: 0,
-  totalVotes: 0,
-  status: "PENDING" as const,
-  rejectionReason: null,
-  submittedById: "user-1",
-  createdAt: new Date("2026-04-05"),
-  updatedAt: new Date("2026-04-05"),
+  ...makeComparison({
+    id: "comp-new",
+    slug: "great-value-cereal-vs-frosted-flakes",
+    genericProductName: "Great Value Cereal",
+    genericBrand: "Great Value",
+    genericStore: "Walmart",
+    genericPrice: null,
+    genericImageUrl: null,
+    nameBrandProductName: "Frosted Flakes",
+    nameBrand: "Kellogg's",
+    nameBrandPrice: null,
+    nameBrandImageUrl: null,
+    categoryId: "cat-1",
+    verdict: "PENDING",
+    confidenceScore: 0,
+    totalVotes: 0,
+    status: "PENDING",
+    rejectionReason: null,
+    submittedById: "user-1",
+    createdAt: new Date("2026-04-05"),
+    updatedAt: new Date("2026-04-05"),
+  }),
 };
 
 describe("POST /api/comparisons", () => {
@@ -222,13 +225,13 @@ describe("POST /api/comparisons", () => {
     });
 
     prismaMock.productComparison.findFirst.mockResolvedValue(null);
-    const compWithPrices = {
+    const compWithPrices = makeComparison({
       ...mockCreatedComparison,
       genericPrice: 2.99,
       nameBrandPrice: 4.99,
       genericImageUrl: "https://r2.example.com/generic.jpg",
       nameBrandImageUrl: "https://r2.example.com/namebrand.jpg",
-    };
+    });
     prismaMock.productComparison.create.mockResolvedValue(compWithPrices);
 
     const bodyWithOptionals = {
@@ -241,7 +244,6 @@ describe("POST /api/comparisons", () => {
 
     const req = makePostRequest(bodyWithOptionals);
     const res = await POST(req);
-    const body = await res.json();
 
     expect(res.status).toBe(201);
     expect(prismaMock.productComparison.create).toHaveBeenCalledWith(

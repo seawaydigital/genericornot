@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prismaMock } from "@/test/mock-prisma";
+import { makeComparison } from "@/test/fixtures";
 import { NextRequest } from "next/server";
 
 vi.mock("next-auth", () => ({
@@ -55,26 +56,28 @@ const mockSession = {
 };
 
 const mockComparison = {
-  id: "comp-1",
-  slug: "generic-ibuprofen-vs-advil",
-  genericProductName: "Generic Ibuprofen",
-  genericBrand: "Store Brand",
-  genericStore: "CVS",
-  genericPrice: 4.99,
-  genericImageUrl: null,
-  nameBrandProductName: "Advil",
-  nameBrand: "Pfizer",
-  nameBrandPrice: 9.99,
-  nameBrandImageUrl: null,
-  categoryId: "cat-1",
-  verdict: "PENDING" as const,
-  confidenceScore: 0,
-  totalVotes: 0,
-  status: "APPROVED" as const,
-  rejectionReason: null,
-  submittedById: "user-2",
-  createdAt: new Date("2026-04-01"),
-  updatedAt: new Date("2026-04-01"),
+  ...makeComparison({
+    id: "comp-1",
+    slug: "generic-ibuprofen-vs-advil",
+    genericProductName: "Generic Ibuprofen",
+    genericBrand: "Store Brand",
+    genericStore: "CVS",
+    genericPrice: 4.99,
+    genericImageUrl: null,
+    nameBrandProductName: "Advil",
+    nameBrand: "Pfizer",
+    nameBrandPrice: 9.99,
+    nameBrandImageUrl: null,
+    categoryId: "cat-1",
+    verdict: "PENDING",
+    confidenceScore: 0,
+    totalVotes: 0,
+    status: "APPROVED",
+    rejectionReason: null,
+    submittedById: "user-2",
+    createdAt: new Date("2026-04-01"),
+    updatedAt: new Date("2026-04-01"),
+  }),
 };
 
 const mockEvidence = {
