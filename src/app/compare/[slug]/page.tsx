@@ -1,8 +1,7 @@
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { getServerSession } from "next-auth";
 import { prisma } from "@/lib/db";
-import { authOptions } from "@/lib/auth";
 import { computeSavings, computeVerdict, tallyVotes } from "@/lib/verdict";
 import { resolveEquivalence } from "@/lib/equivalence";
 import { getComparisonMetadata, getComparisonJsonLd } from "@/lib/seo";
@@ -16,13 +15,18 @@ import { VoteButtons } from "@/components/comparison/VoteButtons";
 import { VoteBreakdown } from "@/components/comparison/VoteBreakdown";
 import { EvidenceForm } from "@/components/comparison/EvidenceForm";
 
+// This page must never read cookies or headers: doing so opts the route out
+// of ISR and every visit would hit the database. The reader's own vote is
+// loaded client-side by VoteButtons for that reason.
 export const revalidate = 60;
 
 interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
-async function getComparison(slug: string) {
+// generateMetadata and the page body both need the row; cache() dedupes the
+// lookup within a request.
+const getComparison = cache(async function getComparison(slug: string) {
   try {
     const comparison = await prisma.productComparison.findUnique({
       where: { slug },
@@ -41,7 +45,7 @@ async function getComparison(slug: string) {
   } catch {
     return null;
   }
-}
+});
 
 /**
  * Fetch every FDA row for this molecule.
@@ -81,8 +85,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params;
   const comparison = await getComparison(slug);
 
+  // Thrown here rather than only in the page body: metadata resolves before
+  // the response starts, so the 404 status actually reaches the client. Once
+  // the loading shell has streamed, a later notFound() can only yield a 200.
   if (!comparison || comparison.status !== "APPROVED") {
-    return { title: "Comparison Not Found — GenericOrNot" };
+    notFound();
   }
 
   // Recompute from real Vote rows so the indexed description can never quote a
@@ -140,21 +147,6 @@ export default async function ComparisonPage({ params }: PageProps) {
   const fdaDrugs = await getFdaDrugs(comparison.activeIngredient);
   const equivalence = resolveEquivalence(comparison, fdaDrugs);
   const isPharma = comparison.activeIngredient !== null;
-
-  const session = await getServerSession(authOptions);
-  let userVote: string | null = null;
-  if (session?.user?.id) {
-    const vote = await prisma.vote.findUnique({
-      where: {
-        userId_comparisonId: {
-          userId: session.user.id,
-          comparisonId: comparison.id,
-        },
-      },
-      select: { value: true },
-    });
-    userVote = vote?.value ?? null;
-  }
 
   const evidence = comparison.evidence.map((e) => ({
     id: e.id,
@@ -248,7 +240,6 @@ export default async function ComparisonPage({ params }: PageProps) {
             <div className="glass rounded-2xl p-6 space-y-5 lg:sticky lg:top-20">
               <VoteButtons
                 comparisonId={comparison.id}
-                initialVote={userVote}
                 initialVoteCounts={voteCounts}
               />
               <VoteBreakdown

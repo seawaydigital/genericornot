@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 
 type VoteValue = "SAME_QUALITY" | "CLOSE_ENOUGH" | "NOT_WORTH_IT";
@@ -61,6 +61,25 @@ export function VoteButtons({
   );
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // The page is served from the ISR cache and knows nothing about the reader,
+  // so their existing vote is looked up here once the session resolves.
+  const userId = session?.user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    fetch(`/api/votes?comparisonId=${encodeURIComponent(comparisonId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { vote?: { value: VoteValue } | null } | null) => {
+        if (!cancelled && data?.vote?.value) setCurrentVote(data.vote.value);
+      })
+      .catch(() => {
+        // A missing highlight is cosmetic; the reader can still vote.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, comparisonId]);
 
   if (status === "loading" || status === "unauthenticated" || !session) {
     return (

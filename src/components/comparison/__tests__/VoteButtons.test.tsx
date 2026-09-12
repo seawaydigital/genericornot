@@ -13,6 +13,11 @@ const mockUseSession = vi.mocked(useSession);
 describe("VoteButtons", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    // Authenticated renders look up the reader's vote; default to "none".
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ vote: null }) })
+    );
     // Default: authenticated
     mockUseSession.mockReturnValue({
       data: { user: { id: "user-1", name: "Test User" }, expires: "2099-01-01" },
@@ -69,6 +74,55 @@ describe("VoteButtons", () => {
     render(<VoteButtons comparisonId="cmp-1" />);
     // While loading, buttons should not be shown
     expect(screen.queryByRole("button", { name: /worked the same/i })).not.toBeInTheDocument();
+  });
+
+  // The page is statically cached, so it cannot know who is reading it. The
+  // reader's own vote has to be looked up here, after the session resolves.
+  it("loads the signed-in reader's existing vote from GET /api/votes", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ vote: { value: "CLOSE_ENOUGH" } }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    render(<VoteButtons comparisonId="cmp-1" />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /close enough/i })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+    });
+    expect(mockFetch).toHaveBeenCalledWith("/api/votes?comparisonId=cmp-1");
+
+    vi.unstubAllGlobals();
+  });
+
+  it("does not look up a vote for an unauthenticated reader", () => {
+    const mockFetch = vi.fn();
+    vi.stubGlobal("fetch", mockFetch);
+    mockUseSession.mockReturnValue({ data: null, status: "unauthenticated", update: vi.fn() });
+
+    render(<VoteButtons comparisonId="cmp-1" />);
+
+    expect(mockFetch).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("leaves every button unpressed when the reader has not voted", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ vote: null }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    render(<VoteButtons comparisonId="cmp-1" />);
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    for (const name of [/worked the same/i, /close enough/i, /noticed a difference/i]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "false");
+    }
+    vi.unstubAllGlobals();
   });
 
   it("calls POST /api/votes on button click", async () => {
