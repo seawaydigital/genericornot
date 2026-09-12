@@ -21,12 +21,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   try {
     const [comparisons, categories] = await Promise.all([
+      // Only submit pages that answer something. A comparison whose basis is
+      // UNVERIFIED renders "we haven't verified this one yet" — indexing that
+      // spends crawl budget the answerable pages need.
       prisma.productComparison.findMany({
-        where: { status: "APPROVED" },
+        where: {
+          status: "APPROVED",
+          equivalenceBasis: { not: "UNVERIFIED" },
+        },
         select: { slug: true, updatedAt: true },
         orderBy: { updatedAt: "desc" },
       }),
       prisma.category.findMany({
+        where: { comparisons: { some: { status: "APPROVED" } } },
         select: { slug: true },
       }),
     ]);

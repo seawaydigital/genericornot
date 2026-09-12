@@ -49,9 +49,19 @@ describe("getComparisonMetadata", () => {
   });
 
   it("includes singular 'vote' for exactly 1 vote", () => {
-    const meta = getComparisonMetadata({ ...baseComparison, totalVotes: 1 });
+    const meta = getComparisonMetadata({ ...baseComparison, totalVotes: 1, verdict: "PENDING" });
     expect(meta.description).toContain("1 vote");
     expect(meta.description).not.toContain("1 votes");
+  });
+
+  it("makes no community claim when there are no votes", () => {
+    const meta = getComparisonMetadata({
+      ...baseComparison,
+      totalVotes: 0,
+      verdict: "PENDING",
+    });
+    expect(meta.description).not.toContain("Community verdict");
+    expect(meta.description).not.toContain("0 vote");
   });
 
   it("sets correct canonical URL", () => {
@@ -163,31 +173,25 @@ describe("getComparisonJsonLd", () => {
     expect(offers).toHaveLength(0);
   });
 
-  it("includes aggregateRating when enough votes", () => {
+  // We do not collect star ratings. Votes express whether a generic is
+  // *equivalent to another product*, which is not the same claim as "users
+  // rated this product 5/5". Emitting aggregateRating misrepresents that to
+  // Google as a product star rating, so it is never emitted.
+  it("never emits aggregateRating, even with many votes", () => {
     const jsonLd = getComparisonJsonLd(baseComparison) as Record<string, unknown>;
-    const rating = jsonLd.aggregateRating as Record<string, unknown>;
-    expect(rating).toBeDefined();
-    expect(rating["@type"]).toBe("AggregateRating");
-    expect(rating.ratingCount).toBe(50);
-  });
-
-  it("omits aggregateRating when fewer than 5 votes", () => {
-    const fewVotes = { ...baseComparison, totalVotes: 4 };
-    const jsonLd = getComparisonJsonLd(fewVotes) as Record<string, unknown>;
     expect(jsonLd.aggregateRating).toBeUndefined();
   });
 
-  it("maps SAME_QUALITY to rating 5", () => {
-    const jsonLd = getComparisonJsonLd(baseComparison) as Record<string, unknown>;
-    const rating = jsonLd.aggregateRating as Record<string, unknown>;
-    expect(rating.ratingValue).toBe(5);
+  it("never emits aggregateRating for a NOT_WORTH_IT verdict", () => {
+    const comparison = { ...baseComparison, verdict: "NOT_WORTH_IT", totalVotes: 500 };
+    const jsonLd = getComparisonJsonLd(comparison) as Record<string, unknown>;
+    expect(jsonLd.aggregateRating).toBeUndefined();
   });
 
-  it("maps NOT_WORTH_IT to rating 2", () => {
-    const comparison = { ...baseComparison, verdict: "NOT_WORTH_IT" };
-    const jsonLd = getComparisonJsonLd(comparison) as Record<string, unknown>;
-    const rating = jsonLd.aggregateRating as Record<string, unknown>;
-    expect(rating.ratingValue).toBe(2);
+  it("never emits aggregateRating when there are no votes at all", () => {
+    const noVotes = { ...baseComparison, totalVotes: 0, verdict: "PENDING" };
+    const jsonLd = getComparisonJsonLd(noVotes) as Record<string, unknown>;
+    expect(jsonLd.aggregateRating).toBeUndefined();
   });
 
   it("includes verdict in description", () => {

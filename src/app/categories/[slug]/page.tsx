@@ -16,7 +16,17 @@ interface PageProps {
 
 async function getCategory(slug: string) {
   try {
-    return await prisma.category.findUnique({ where: { slug } });
+    const category = await prisma.category.findUnique({
+      where: { slug },
+      include: {
+        _count: { select: { comparisons: { where: { status: "APPROVED" } } } },
+      },
+    });
+    if (!category) return null;
+
+    // Report what is actually published. The stored comparisonCount is never
+    // decremented, so it keeps counting unpublished comparisons.
+    return { ...category, comparisonCount: category._count.comparisons };
   } catch {
     return null;
   }
@@ -30,7 +40,7 @@ async function getComparisons(
 ) {
   try {
     type OrderBy =
-      | { totalVotes: "desc" }
+      | { equivalenceBasis: "asc" }
       | { createdAt: "desc" }
       | { genericPrice: "asc" };
 
@@ -40,7 +50,9 @@ async function getComparisons(
     } else if (sort === "savings") {
       orderBy = { genericPrice: "asc" };
     } else {
-      orderBy = { totalVotes: "desc" };
+      // Strength of evidence, not vote count — see the enum ordering note in
+      // schema.prisma.
+      orderBy = { equivalenceBasis: "asc" };
     }
 
     const where = {

@@ -5,16 +5,23 @@ import { ProductCard } from "@/components/comparison/ProductCard";
 export const revalidate = 120;
 
 export const metadata: Metadata = {
-  title: "Top Rated Comparisons — GenericOrNot",
+  title: "Verified Comparisons — GenericOrNot",
   description:
-    "The highest-confidence generic vs name-brand comparisons on GenericOrNot, ranked by community votes and agreement.",
+    "Generic vs name-brand comparisons where the equivalence is backed by a source you can check — FDA bioequivalence ratings, matching formulations, and published specifications.",
 };
 
 async function getTopRated() {
   try {
     const rows = await prisma.productComparison.findMany({
-      where: { status: "APPROVED" },
-      orderBy: { confidenceScore: "desc" },
+      // Only pages where we can actually show the evidence.
+      where: {
+        status: "APPROVED",
+        equivalenceBasis: { not: "UNVERIFIED" },
+      },
+      // EquivalenceBasis is declared strongest-first in schema.prisma, and
+      // Postgres orders enums by declaration order — so ascending is
+      // strongest-evidence-first. That declaration order is load-bearing.
+      orderBy: { equivalenceBasis: "asc" },
       take: 24,
       include: { category: true },
     });
@@ -48,16 +55,20 @@ export default async function TopRatedPage() {
       <div className="mx-auto max-w-7xl px-4 md:px-6 lg:px-8 py-12">
         <div className="mb-12">
           <h1 className="text-3xl font-bold text-gray-900 tracking-tight">
-            Top Rated
+            Verified
           </h1>
           <p className="mt-2 text-gray-500 text-sm">
-            The most trusted comparisons, ranked by confidence score and community consensus.
+            Comparisons where the equivalence is backed by a source you can
+            check, strongest evidence first.
           </p>
         </div>
 
         {comparisons.length === 0 ? (
           <div className="glass rounded-2xl p-12 text-center">
-            <p className="text-gray-400">No comparisons yet. Be the first to submit one!</p>
+            <p className="text-gray-400">
+              Nothing verified yet — comparisons appear here once their
+              equivalence is backed by a source.
+            </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { resolveEvidenceConfidence } from "@/lib/evidence";
 
 interface EvidenceUser {
   username: string;
@@ -90,7 +91,12 @@ export function EvidenceList({ evidence }: EvidenceListProps) {
       <div className="flex flex-col gap-4">
         {visible.map((entry) => {
           const typeConfig = evidenceTypeConfig[entry.type] ?? fallbackType;
-          const confKey = entry.confidence ?? "UNVERIFIED";
+          // Derived, not read straight off the row: a confirmed badge requires
+          // a citation the reader can actually follow.
+          const confKey = resolveEvidenceConfidence({
+            confidence: entry.confidence ?? null,
+            url: entry.url ?? null,
+          });
           const conf = confidenceConfig[confKey] ?? confidenceConfig.UNVERIFIED;
           return (
             <div key={entry.id} className="border-b border-gray-100 last:border-0 pb-4 last:pb-0">

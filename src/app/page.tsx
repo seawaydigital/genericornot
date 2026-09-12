@@ -8,20 +8,30 @@ import Link from "next/link";
 
 export const revalidate = 120;
 
+// Suggestions must resolve to published pages. Groceries and household goods
+// have no sourced equivalence basis and are unpublished, so suggesting them
+// sent every click to an empty results page.
 const POPULAR_SEARCHES = [
   { label: "Ibuprofen", query: "ibuprofen" },
   { label: "Acetaminophen", query: "acetaminophen" },
-  { label: "Paper towels", query: "paper towels" },
-  { label: "Cereal", query: "cereal" },
-  { label: "Olive oil", query: "olive oil" },
-  { label: "Vitamins", query: "vitamins" },
+  { label: "Atorvastatin", query: "atorvastatin" },
+  { label: "Levothyroxine", query: "levothyroxine" },
+  { label: "Omeprazole", query: "omeprazole" },
+  { label: "Metformin", query: "metformin" },
 ];
 
 async function getTrendingComparisons() {
   try {
     const rows = await prisma.productComparison.findMany({
-      where: { status: "APPROVED" },
-      orderBy: { totalVotes: "desc" },
+      // Feature only what we can actually stand behind.
+      where: {
+        status: "APPROVED",
+        equivalenceBasis: { not: "UNVERIFIED" },
+      },
+      // Ranking by totalVotes ordered this arbitrarily while every count was
+      // zero. EquivalenceBasis is declared strongest-first, so ascending puts
+      // the best-evidenced comparisons at the top from day one.
+      orderBy: { equivalenceBasis: "asc" },
       take: 6,
       include: { category: true },
     });
@@ -39,8 +49,24 @@ async function getTrendingComparisons() {
 
 async function getCategories() {
   try {
-    const rows = await prisma.category.findMany({ orderBy: { comparisonCount: "desc" } });
-    return rows.map((r) => ({ id: r.id, name: r.name, slug: r.slug, icon: r.icon, comparisonCount: r.comparisonCount }));
+    // Count published comparisons live. The stored comparisonCount is
+    // incremented on approval and never decremented, so it outlives
+    // unpublishing and keeps advertising pages that are no longer on the site.
+    const rows = await prisma.category.findMany({
+      include: {
+        _count: { select: { comparisons: { where: { status: "APPROVED" } } } },
+      },
+    });
+    return rows
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        slug: r.slug,
+        icon: r.icon,
+        comparisonCount: r._count.comparisons,
+      }))
+      .filter((r) => r.comparisonCount > 0)
+      .sort((a, b) => b.comparisonCount - a.comparisonCount);
   } catch { return []; }
 }
 

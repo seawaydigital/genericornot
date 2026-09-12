@@ -27,7 +27,16 @@ const BASE_URL = "https://genericornot.com";
 
 export function getComparisonMetadata(comparison: ComparisonForSeo): Metadata {
   const title = `${comparison.nameBrand} ${comparison.nameBrandProductName} — Generic Alternative | GenericOrNot`;
-  const description = `Is ${comparison.genericBrand} ${comparison.genericProductName} (${comparison.genericStore}) the same quality as ${comparison.nameBrand} ${comparison.nameBrandProductName}? Community verdict: ${formatVerdict(comparison.verdict)} with ${comparison.totalVotes} vote${comparison.totalVotes !== 1 ? "s" : ""}.`;
+
+  const question = `Is ${comparison.genericBrand} ${comparison.genericProductName} (${comparison.genericStore}) the same quality as ${comparison.nameBrand} ${comparison.nameBrandProductName}?`;
+
+  // Only make a community claim when real votes back it. With no votes there is
+  // nothing to report, so the description stays with the question alone.
+  const description =
+    comparison.totalVotes > 0
+      ? `${question} Community verdict: ${formatVerdict(comparison.verdict)} with ${comparison.totalVotes} vote${comparison.totalVotes !== 1 ? "s" : ""}.`
+      : `${question} Compare ingredients, price, and real-world reports.`;
+
   const url = `${BASE_URL}/compare/${comparison.slug}`;
 
   return {
@@ -116,16 +125,9 @@ export function getComparisonJsonLd(comparison: ComparisonForSeo): object {
     url: `${BASE_URL}/compare/${comparison.slug}`,
     ...(comparison.category ? { category: comparison.category.name } : {}),
     offers,
-    aggregateRating:
-      comparison.totalVotes >= 5
-        ? {
-            "@type": "AggregateRating",
-            ratingCount: comparison.totalVotes,
-            ratingValue: verdictToRating(comparison.verdict),
-            bestRating: 5,
-            worstRating: 1,
-          }
-        : undefined,
+    // Deliberately no aggregateRating. Votes here express equivalence to
+    // another product, not a star rating of this one; publishing them as
+    // AggregateRating would misrepresent them in search results.
   };
 }
 
@@ -144,17 +146,3 @@ function formatVerdict(verdict: string): string {
   }
 }
 
-function verdictToRating(verdict: string): number {
-  switch (verdict) {
-    case "SAME_QUALITY":
-      return 5;
-    case "CLOSE_ENOUGH":
-      return 4;
-    case "MIXED":
-      return 3;
-    case "NOT_WORTH_IT":
-      return 2;
-    default:
-      return 3;
-  }
-}

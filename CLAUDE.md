@@ -17,7 +17,7 @@ Community-driven website where users look up, vote on, and contribute evidence a
 - **Styling:** Tailwind CSS v4
 - **Brand Logos:** logo.dev API (free tier 500K req/month, token in `NEXT_PUBLIC_LOGO_DEV_TOKEN`)
 - **Hosting:** Vercel (auto-deploys from GitHub master branch)
-- **Testing:** Vitest 4.1.2 + React Testing Library + happy-dom (349 tests passing)
+- **Testing:** Vitest 4.1.2 + React Testing Library + happy-dom (461 tests passing)
 - **Search:** PostgreSQL full-text search (tsvector + trigram) — migration applied, 100 rows indexed. Falls back to Prisma `contains` if tsvector unavailable.
 
 ## Visual Design
@@ -78,7 +78,11 @@ src/
   lib/
     db.ts                 # Prisma client singleton (PrismaNeon adapter)
     auth.ts               # NextAuth config (Google + Facebook providers, conditional on env vars, JWT, Prisma adapter)
-    verdict.ts            # Verdict computation (pure function) + savings calculation
+    equivalence.ts        # resolveEquivalence() — the page's primary answer + NTI cautions
+    evidence.ts           # resolveEvidenceConfidence() — CONFIRMED requires a citation
+    drug-page.ts          # planDrugPage() — brand<->molecule page generation from FDA rows
+    integrity.ts          # planIntegrityFix() — reconcile stored counters against Vote rows
+    verdict.ts            # tallyVotes() + verdict computation (pure) + savings calculation
     search.ts             # Search: tsvector full-text with trigram fallback → Prisma contains fallback
     slug.ts               # Slug generation with collision handling
     rate-limit.ts         # Rate limiting (in-memory sliding window, per API route)
@@ -99,7 +103,8 @@ src/
 
 ## Data Model
 
-- **ProductComparison** — central entity with generic + name brand details, verdict, confidence, status, lastVerifiedAt, flaggedOutdated, flagCount, searchVector (tsvector)
+- **ProductComparison** — central entity with generic + name brand details, equivalence basis + citation, pharma identity (activeIngredient/strength/dosageForm/route/isPrescription), clinicalCaution, verdict, confidence, status, lastVerifiedAt, flaggedOutdated, flagCount, searchVector (tsvector)
+- **FdaDrug** — FDA Orange Book reference table, one row per approved product. **No relation to ProductComparison**: a comparison is a brand↔molecule pair and resolves *many* FdaDrug rows by normalised `activeIngredient` (every strength, form, and applicant)
 - **Vote** — one per user per comparison (upsert), triggers verdict recomputation
 - **Evidence** — user-submitted proof with confidence tier (CONFIRMED/COMMUNITY/UNVERIFIED)
 - **User** — Google or Facebook OAuth, auto-generated username, USER or ADMIN role. Same email across providers = same account (allowDangerousEmailAccountLinking: true on all providers)
@@ -108,11 +113,84 @@ src/
 
 ## Core Business Logic
 
+### Equivalence — the primary answer (`src/lib/equivalence.ts`)
+
+**The site is fact-first.** A page's headline answer comes from sourced
+evidence, not from votes. This is what lets a page carry value on day one with
+zero users; the vote-only model could not, because a verdict needed 5 votes so
+every new page said "we don't know".
+
+`resolveEquivalence(comparison, fdaDrugs)` is pure over already-fetched rows.
+Tiers, strongest first:
+
+| Basis | Meaning |
+|---|---|
+| `REGULATORY_BIOEQUIVALENT` | FDA AB-rated (Orange Book) |
+| `IDENTICAL_FORMULATION` | Same active ingredient + strength |
+| `SPEC_MATCH` | Same measurable spec (e.g. both MERV 8) |
+| `SAME_MANUFACTURER` | Documented shared production |
+| `DIFFERS` | Sourced evidence they are NOT equivalent |
+| `UNVERIFIED` | Nothing sourced — no claim displayed |
+
+Precedence: FDA data > hand-written assertion > inferred formulation match.
+Pharma answers shown to a reader are **always derived live from `FdaDrug`
+rows** — the monthly Orange Book refresh needs no invalidation pass.
+
+The stored `equivalenceBasis` column is a **sort key only**, written by the page
+generator so list queries have something to order by. Never trust it for
+display. `EquivalenceBasis` is declared strongest-first and Postgres compares
+enums by declaration order, so `orderBy: { equivalenceBasis: "asc" }` is
+strongest-evidence-first — **that declaration order is load-bearing.**
+
+### Displayed numbers must come from rows, not counters
+
+A recurring bug class in this codebase: a denormalised counter is written once,
+never corrected, and then displayed as fact. It has bitten three times —
+`totalVotes` (fabricated by the seed), `confidenceScore`, and
+`comparisonCount` (incremented on approval, never decremented, so it survives
+unpublishing).
+
+Rule: **counters may be stored for sorting and filtering; anything shown to a
+reader is counted live.** Categories use `_count` with a `status: APPROVED`
+filter; the comparison page recomputes votes via `tallyVotes()`.
+
+### Clinical safety — non-negotiable
+
+- Narrow-therapeutic-index drugs (levothyroxine, warfarin, digoxin, lithium,
+  phenytoin, tacrolimus and others) carry a caution **even when AB-rated**,
+  because substitution is clinically contested for them. Levothyroxine is among
+  the most-prescribed drugs in the US, so this is routine, not an edge case.
+- Headlines **attribute** claims: "The FDA rates these as bioequivalent".
+  Never "safe to switch" — that is a clinician's call. Tests assert this.
+
+### Vote integrity — read before touching votes
+
+Votes are the *secondary* signal: they answer "did it work for you", not "is it
+the same". Hard rule:
+
+> If a number is displayed as a vote count, a `Vote` row must exist behind it.
+
+The seed previously synthesised vote distributions from a desired verdict,
+publishing fabricated consensus to readers and to Google. That is removed. The
+denormalised `verdict`/`confidenceScore`/`totalVotes` columns exist **only** to
+make list queries sortable and are never trusted for display — the comparison
+page recomputes from real `Vote` rows via `tallyVotes()`. No `aggregateRating`
+is ever emitted in JSON-LD.
+
 ### Verdict Computation (`src/lib/verdict.ts`)
+- `tallyVotes(votes)` — the only supported way to derive counts from Vote rows
 - PENDING: < 5 votes
 - SAME_QUALITY / CLOSE_ENOUGH / NOT_WORTH_IT: plurality > 40%
 - MIXED: no category > 40%
-- Confidence: `min(100, totalVotes * 2) * (topVotePercent / 100)`
+- Confidence: `min(100, totalVotes * 2) * (topVotePercent / 100)` — computed but
+  no longer surfaced in the UI
+
+### Drug page generation (`src/lib/drug-page.ts`)
+
+`planDrugPage(fdaRows)` builds one page per **brand↔molecule** pair ("is
+atorvastatin the same as Lipitor"), not per strength or applicant. Returns
+`null` — no page — when there is no branded RLD or no marketed AB-rated
+generic, which is what keeps the generated set from becoming thin content.
 
 ### Savings: `((nameBrandPrice - genericPrice) / nameBrandPrice * 100)` — null if either price missing
 
@@ -158,7 +236,7 @@ Color tokens: `--background: #fafaf8`, `--navy: #0d1b4a`, `--navy-light: #1e3a7a
 
 ```bash
 npm run dev          # Start dev server (port 3000)
-npm test             # Run Vitest tests (349 tests)
+npm test             # Run Vitest tests (461 tests)
 npm run test:watch   # Watch mode
 npm run build        # Build (includes prisma generate)
 npx prisma db push   # Push schema to database
@@ -174,6 +252,26 @@ npx tsx prisma/apply-search-migration.ts  # Apply full-text search indexes
 # Promote a user to ADMIN role (must sign in at least once first)
 npx tsx scripts/promote-admin.ts you@example.com
 ```
+
+```bash
+# Reconcile stored vote counters against real Vote rows, unpublish comparisons
+# with no sourced basis, and downgrade uncited CONFIRMED evidence. Dry-run.
+npx tsx scripts/fix-integrity.ts
+```
+
+```bash
+# Generate brand<->molecule pages from imported Orange Book data. Dry-run by
+# default; --molecules takes a newline-delimited ranked ingredient list.
+npx tsx scripts/generate-drug-pages.ts --limit 300
+```
+
+**Launch order:** import Orange Book → `fix-integrity.ts --apply` →
+`generate-drug-pages.ts --apply` → submit sitemap.
+
+⚠️ **The production database still holds the fabricated vote counters.** The
+code no longer produces or displays them, but the stored values remain until
+`fix-integrity.ts --apply` is run against production. Unpublishing sets status
+to PENDING, so it is reversible.
 
 Point your local `.env` `DATABASE_URL` at the target database (prod or dev) before running. The user must have signed in at least once so their `User` row exists. Script is idempotent.
 
@@ -261,7 +359,7 @@ See `.env.example` for required variables:
 ## Conventions
 
 - Tests colocated in `__tests__/` directories next to source
-- All 349 tests must pass before pushing
+- All 461 tests must pass before pushing
 - All new comparisons start as PENDING, require admin approval
 - One vote per user per comparison (upsert pattern)
 - Slugs auto-generated from product names with collision suffix

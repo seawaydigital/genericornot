@@ -8,7 +8,6 @@ interface BrandHeroProps {
   nameBrand: string;
   nameBrandPrice: number | null;
   verdict: string;
-  confidenceScore: number;
   totalVotes: number;
   savings: number | null;
   categoryIcon?: string;
@@ -22,7 +21,6 @@ export function BrandHero({
   nameBrand,
   nameBrandPrice,
   verdict,
-  confidenceScore,
   totalVotes,
   savings,
   categoryIcon,
@@ -60,15 +58,16 @@ export function BrandHero({
 
           {/* Stats row */}
           <div className="flex flex-wrap items-center gap-4 mt-5">
-            <div className="flex items-center gap-1.5 text-sm">
-              <span className="text-gray-900 font-semibold">{confidenceScore}%</span>
-              <span className="text-gray-400">confidence</span>
-            </div>
-            <span className="h-3 w-px bg-gray-200" />
-            <div className="flex items-center gap-1.5 text-sm">
-              <span className="text-gray-900 font-semibold">{totalVotes}</span>
-              <span className="text-gray-400">vote{totalVotes !== 1 ? "s" : ""}</span>
-            </div>
+            {totalVotes > 0 ? (
+              <div className="flex items-center gap-1.5 text-sm">
+                <span className="text-gray-900 font-semibold">{totalVotes}</span>
+                <span className="text-gray-400">vote{totalVotes !== 1 ? "s" : ""}</span>
+              </div>
+            ) : (
+              <p className="text-sm text-gray-400">
+                No reports yet — be the first to share your experience.
+              </p>
+            )}
           </div>
 
           {/* Freshness */}

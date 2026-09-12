@@ -4,6 +4,27 @@ interface VoteCounts {
   notWorthIt: number;
 }
 
+type VoteValue = "SAME_QUALITY" | "CLOSE_ENOUGH" | "NOT_WORTH_IT";
+
+/**
+ * Tally real Vote rows into per-category counts.
+ *
+ * This is the only supported way to derive vote counts. Counts must never be
+ * synthesised from a verdict or written from any source other than actual
+ * Vote rows — doing so presents fabricated consensus to users and to Google.
+ */
+export function tallyVotes(votes: ReadonlyArray<{ value: VoteValue }>): VoteCounts {
+  const counts: VoteCounts = { sameQuality: 0, closeEnough: 0, notWorthIt: 0 };
+
+  for (const vote of votes) {
+    if (vote.value === "SAME_QUALITY") counts.sameQuality++;
+    else if (vote.value === "CLOSE_ENOUGH") counts.closeEnough++;
+    else if (vote.value === "NOT_WORTH_IT") counts.notWorthIt++;
+  }
+
+  return counts;
+}
+
 interface VerdictResult {
   verdict: "SAME_QUALITY" | "CLOSE_ENOUGH" | "NOT_WORTH_IT" | "MIXED" | "PENDING";
   confidenceScore: number;

@@ -21,18 +21,25 @@ describe("VoteButtons", () => {
     });
   });
 
+  // Votes no longer answer "is it the same?" — sourced equivalence data does.
+  // They answer the question data cannot: how it went for the person using it.
+  it("asks about the reader's own experience, not about equivalence", () => {
+    render(<VoteButtons comparisonId="cmp-1" />);
+    expect(screen.getByText(/did the generic work for you/i)).toBeInTheDocument();
+  });
+
   it("renders three vote buttons when authenticated", () => {
     render(<VoteButtons comparisonId="cmp-1" />);
-    expect(screen.getByRole("button", { name: /same quality/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /worked the same/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /close enough/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /not worth it/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /noticed a difference/i })).toBeInTheDocument();
   });
 
   it("highlights user's current vote when initialVote is set", () => {
     const { container } = render(
       <VoteButtons comparisonId="cmp-1" initialVote="SAME_QUALITY" />
     );
-    const sameQualityBtn = screen.getByRole("button", { name: /same quality/i });
+    const sameQualityBtn = screen.getByRole("button", { name: /worked the same/i });
     expect(sameQualityBtn.className).toContain("emerald");
   });
 
@@ -42,18 +49,18 @@ describe("VoteButtons", () => {
     expect(closeEnoughBtn.className).not.toContain("amber-500 border-amber");
   });
 
-  it("shows 'Sign in to vote' message when not authenticated", () => {
+  it("invites an unauthenticated reader to share their experience", () => {
     mockUseSession.mockReturnValue({
       data: null,
       status: "unauthenticated",
       update: vi.fn(),
     });
     render(<VoteButtons comparisonId="cmp-1" />);
-    expect(screen.getByText(/sign in to vote/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /same quality/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/share your experience/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /worked the same/i })).not.toBeInTheDocument();
   });
 
-  it("shows 'Sign in to vote' message while session is loading", () => {
+  it("invites sharing while the session is loading", () => {
     mockUseSession.mockReturnValue({
       data: null,
       status: "loading",
@@ -61,7 +68,7 @@ describe("VoteButtons", () => {
     });
     render(<VoteButtons comparisonId="cmp-1" />);
     // While loading, buttons should not be shown
-    expect(screen.queryByRole("button", { name: /same quality/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /worked the same/i })).not.toBeInTheDocument();
   });
 
   it("calls POST /api/votes on button click", async () => {
@@ -72,7 +79,7 @@ describe("VoteButtons", () => {
     vi.stubGlobal("fetch", mockFetch);
 
     render(<VoteButtons comparisonId="cmp-1" />);
-    fireEvent.click(screen.getByRole("button", { name: /same quality/i }));
+    fireEvent.click(screen.getByRole("button", { name: /worked the same/i }));
 
     await waitFor(() => {
       expect(mockFetch).toHaveBeenCalledWith(
@@ -112,10 +119,10 @@ describe("VoteButtons", () => {
     vi.stubGlobal("fetch", mockFetch);
 
     render(<VoteButtons comparisonId="cmp-1" />);
-    fireEvent.click(screen.getByRole("button", { name: /not worth it/i }));
+    fireEvent.click(screen.getByRole("button", { name: /noticed a difference/i }));
 
     await waitFor(() => {
-      const notWorthItBtn = screen.getByRole("button", { name: /not worth it/i });
+      const notWorthItBtn = screen.getByRole("button", { name: /noticed a difference/i });
       expect(notWorthItBtn.className).not.toContain("bg-red-500/10");
     });
 
