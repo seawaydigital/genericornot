@@ -27,7 +27,7 @@ function bestConfidence(evidences: Evidence[]): ConfidenceLevel {
 const confidenceBadge: Record<ConfidenceLevel, { label: string; color: string }> = {
   CONFIRMED: { label: "Confirmed", color: "text-emerald-700" },
   COMMUNITY: { label: "Community", color: "text-blue-700" },
-  UNVERIFIED: { label: "Unverified", color: "text-gray-400" },
+  UNVERIFIED: { label: "Unverified", color: "text-gray-500" },
 };
 
 export function QuickFacts({ evidence }: QuickFactsProps) {
@@ -52,7 +52,7 @@ export function QuickFacts({ evidence }: QuickFactsProps) {
     return (
       <div className="glass rounded-2xl p-6">
         <h2 className="text-gray-900 font-semibold text-base mb-3">Quick Facts</h2>
-        <p className="text-gray-400 text-sm">
+        <p className="text-gray-500 text-sm">
           No details yet — be the first to contribute!
         </p>
       </div>
@@ -70,7 +70,9 @@ export function QuickFacts({ evidence }: QuickFactsProps) {
               key={fact.label}
               className="flex flex-col items-center gap-2 bg-gray-50 rounded-xl p-3 text-center"
             >
-              <span className="text-emerald-600 font-bold text-lg">{fact.icon}</span>
+              <span className="text-emerald-700 font-bold text-lg" aria-hidden="true">
+                {fact.icon}
+              </span>
               <span className="text-gray-600 text-xs font-medium leading-snug">{fact.label}</span>
               <span className={`text-xs ${badge.color}`}>{badge.label}</span>
             </div>

@@ -65,7 +65,7 @@ export function CategoryFilter({ currentVerdict = "", currentSort = "totalVotes"
       </div>
       <div className="flex-1 hidden sm:block" />
       <div className="flex items-center gap-2">
-        <label htmlFor="sort-select" className="text-gray-400 text-sm whitespace-nowrap">Sort by:</label>
+        <label htmlFor="sort-select" className="text-gray-500 text-sm whitespace-nowrap">Sort by:</label>
         <select
           id="sort-select" value={currentSort}
           onChange={(e) => updateParams("sort", e.target.value)}

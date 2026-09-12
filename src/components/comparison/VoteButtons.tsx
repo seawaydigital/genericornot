@@ -83,7 +83,7 @@ export function VoteButtons({
 
   if (status === "loading" || status === "unauthenticated" || !session) {
     return (
-      <div className="glass rounded-2xl p-5 text-center">
+      <div className="rounded-xl bg-gray-50 p-5 text-center">
         <p className="text-gray-500 text-sm">
           <a href="/auth/signin" className="text-[#0d1b4a] hover:underline font-medium">
             Sign in to share your experience

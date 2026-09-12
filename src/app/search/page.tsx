@@ -60,7 +60,7 @@ export default async function SearchPage({ searchParams }: PageProps) {
       ) : (
         <div className="glass rounded-2xl p-8 text-center space-y-4">
           <p className="text-gray-700 font-medium">No comparisons found for &ldquo;{query}&rdquo;</p>
-          <p className="text-gray-400 text-sm">Try these suggestions:</p>
+          <p className="text-gray-500 text-sm">Try these suggestions:</p>
           <ul className="text-gray-500 text-sm space-y-1">
             <li>Use simpler or shorter keywords</li>
             <li>Search by product type (e.g., &ldquo;ibuprofen&rdquo;, &ldquo;ketchup&rdquo;)</li>

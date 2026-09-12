@@ -61,10 +61,10 @@ export function BrandHero({
             {totalVotes > 0 ? (
               <div className="flex items-center gap-1.5 text-sm">
                 <span className="text-gray-900 font-semibold">{totalVotes}</span>
-                <span className="text-gray-400">vote{totalVotes !== 1 ? "s" : ""}</span>
+                <span className="text-gray-500">vote{totalVotes !== 1 ? "s" : ""}</span>
               </div>
             ) : (
-              <p className="text-sm text-gray-400">
+              <p className="text-sm text-gray-500">
                 No reports yet — be the first to share your experience.
               </p>
             )}

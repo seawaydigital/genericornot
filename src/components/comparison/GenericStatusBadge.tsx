@@ -44,7 +44,7 @@ const verdictConfig: Record<
     icon: "?",
     label: "Reports are mixed",
     bgClass: "bg-gray-100",
-    textClass: "text-gray-500",
+    textClass: "text-gray-700",
   },
 };
 
@@ -64,7 +64,9 @@ export function GenericStatusBadge({ verdict, savings, size = "md" }: GenericSta
         <span
           className={`inline-flex items-center gap-1.5 rounded-full font-medium ${paddingClass} ${config.bgClass} ${config.textClass}`}
         >
-          <span className={iconClass}>{config.icon}</span>
+          <span className={iconClass} aria-hidden="true">
+            {config.icon}
+          </span>
           {config.label}
         </span>
       )}

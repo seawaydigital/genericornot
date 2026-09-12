@@ -39,7 +39,7 @@ export default function AboutPage() {
               <span className="font-medium text-gray-900">Verdict</span>
               <span className="font-medium text-gray-900">Threshold</span>
             </div>
-            <div className="flex justify-between items-center"><span className="text-gray-400">Pending</span><span>Fewer than 5 total votes</span></div>
+            <div className="flex justify-between items-center"><span className="text-gray-500">Pending</span><span>Fewer than 5 total votes</span></div>
             <div className="flex justify-between items-center"><span className="text-emerald-700">Same Quality / Close Enough / Not Worth It</span><span>Leading option has &gt;40% of votes</span></div>
             <div className="flex justify-between items-center"><span className="text-amber-700">Mixed</span><span>No single option exceeds 40%</span></div>
           </div>
@@ -64,7 +64,7 @@ export default function AboutPage() {
               <p className="text-gray-600 text-sm leading-relaxed">Multiple independent users have corroborated this finding. Strong community consensus but not officially documented.</p>
             </div>
             <div className="glass rounded-2xl p-5 border-l-2 border-l-gray-300">
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-500 mb-2">Unverified</span>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700 mb-2">Unverified</span>
               <p className="text-gray-600 text-sm leading-relaxed">A single report or anecdotal observation. May be accurate but has not been corroborated. Use with caution.</p>
             </div>
           </div>

@@ -27,6 +27,11 @@
   --color-border-hover: var(--border-hover);
   --color-navy: var(--navy);
   --color-navy-light: var(--navy-light);
+
+  /* Brand typography. Without these, `font-serif` falls back to the Tailwind
+     default stack and the Instrument Serif accent never renders. */
+  --font-sans: var(--font-dm-sans);
+  --font-serif: var(--font-instrument);
 }
 
 /* ── Base ── */
@@ -44,6 +49,35 @@ body {
   color: var(--foreground);
 }
 
+/* ── Focus ──
+   Zero-specificity via :where() so component-level focus-visible utilities
+   still win. Keyboard-only: mouse clicks do not trigger :focus-visible. */
+:where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}
+
+/* ── Skip link ── */
+@utility skip-link {
+  position: absolute;
+  left: 0.75rem;
+  top: -100%;
+  z-index: 100;
+  padding: 0.625rem 1rem;
+  border-radius: 0.75rem;
+  background: var(--navy);
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 500;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  transition: top 0.15s ease-out;
+
+  &:focus-visible {
+    top: 0.75rem;
+    outline-color: #ffffff;
+  }
+}
+
 /* ── Card utility (light theme) ── */
 @utility glass {
   background: var(--surface);
@@ -56,6 +90,20 @@ body {
     background: var(--surface-hover);
     border-color: var(--border-hover);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  }
+}
+
+/* ── Interactive card lift ── */
+@utility card-lift {
+  transition:
+    transform 0.2s ease-out,
+    box-shadow 0.2s ease-out,
+    border-color 0.2s ease-out,
+    background-color 0.2s ease-out;
+
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(13, 27, 74, 0.08);
   }
 }
 
@@ -132,4 +180,24 @@ body {
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(0, 0, 0, 0.2);
+}
+
+/* ── Reduced motion ──
+   Entrance animations run on every hero element; honour the OS preference. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .card-lift:hover {
+    transform: none;
+  }
 }

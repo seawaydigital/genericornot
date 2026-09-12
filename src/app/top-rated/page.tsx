@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { ProductCard } from "@/components/comparison/ProductCard";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 export const revalidate = 120;
 
@@ -65,10 +66,12 @@ export default async function TopRatedPage() {
 
         {comparisons.length === 0 ? (
           <div className="glass rounded-2xl p-12 text-center">
-            <p className="text-gray-400">
-              Nothing verified yet — comparisons appear here once their
-              equivalence is backed by a source.
-            </p>
+            <EmptyState
+              icon="📦"
+              title="Nothing verified yet"
+              description="Comparisons appear here once their equivalence is backed by a source."
+              action={{ label: "Submit a comparison", href: "/submit" }}
+            />
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

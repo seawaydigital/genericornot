@@ -25,13 +25,13 @@ export function GenericAlternative({
         <div>
           <p className="text-gray-900 font-semibold leading-snug">{genericProductName}</p>
           <p className="text-gray-500 text-sm mt-0.5">{genericBrand}</p>
-          <p className="text-gray-400 text-sm">{genericStore}</p>
+          <p className="text-gray-500 text-sm">{genericStore}</p>
           {genericPrice !== null ? (
             <span className="inline-block mt-2 text-emerald-700 font-bold text-base bg-emerald-50 rounded-full px-3 py-0.5">
               ${Number(genericPrice).toFixed(2)}
             </span>
           ) : (
-            <p className="text-gray-400 text-sm mt-1">Price not available</p>
+            <p className="text-gray-500 text-sm mt-1">Price not available</p>
           )}
         </div>
       </div>

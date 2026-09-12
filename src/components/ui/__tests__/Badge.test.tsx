@@ -30,7 +30,7 @@ describe("Badge", () => {
   it("applies neutral variant classes", () => {
     render(<Badge variant="neutral">Test</Badge>);
     const badge = screen.getByText("Test");
-    expect(badge.className).toContain("text-gray-500");
+    expect(badge.className).toContain("text-gray-700");
   });
 
   it("applies info variant classes", () => {

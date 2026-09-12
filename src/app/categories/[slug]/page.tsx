@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { CategoryFilter } from "@/components/category/CategoryFilter";
 import { ProductCard } from "@/components/comparison/ProductCard";
+import { EmptyState } from "@/components/ui/EmptyState";
 import Link from "next/link";
 
 export const revalidate = 300;
@@ -150,7 +151,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
             </div>
             <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{category.name}</h1>
           </div>
-          <p className="text-gray-400 text-sm mt-1 ml-15">
+          <p className="text-gray-500 text-sm mt-1 ml-15">
             {category.comparisonCount}{" "}
             {category.comparisonCount === 1 ? "comparison" : "comparisons"}
           </p>
@@ -162,16 +163,25 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
         </div>
 
         {/* Price disclaimer */}
-        <p className="text-gray-300 text-xs mb-6">
+        <p className="text-gray-500 text-xs mb-6">
           Prices are community-reported and may vary by location.
         </p>
 
         {/* Comparisons grid */}
         {comparisons.length === 0 ? (
-          <div className="text-center py-20">
-            <p className="text-gray-400 text-lg">No comparisons found.</p>
+          <div className="py-8">
+            <EmptyState
+              icon="🔎"
+              title="No comparisons found"
+              description={
+                verdict
+                  ? "No comparisons in this category match that verdict yet."
+                  : "This category does not have any comparisons yet."
+              }
+              action={{ label: "Submit a comparison", href: "/submit" }}
+            />
             {verdict && (
-              <p className="text-gray-300 text-sm mt-2">
+              <p className="text-gray-500 text-sm mt-3 text-center">
                 Try removing the verdict filter or{" "}
                 <Link
                   href={`/categories/${slug}`}
@@ -219,7 +229,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
               </Link>
             )}
 
-            <span className="text-gray-400 text-sm px-2">
+            <span className="text-gray-500 text-sm px-2">
               Page {page} of {totalPages}
             </span>
 

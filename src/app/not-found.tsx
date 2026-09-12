@@ -16,7 +16,7 @@ export default function NotFound() {
         </div>
 
         <div>
-          <p className="text-gray-400 text-xs mb-3">Try searching for a product</p>
+          <p className="text-gray-500 text-xs mb-3">Try searching for a product</p>
           <SearchBar />
         </div>
 

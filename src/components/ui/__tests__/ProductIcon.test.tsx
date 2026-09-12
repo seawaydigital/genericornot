@@ -55,16 +55,24 @@ describe("ProductIcon", () => {
   // logo.dev returns 404 for brands it does not know. Without a fallback the
   // card shows an empty white square where the brand mark should be.
   describe("logo fallback", () => {
+    // The logo is decorative (alt=""), so it has no accessible name; query the
+    // element directly.
+    const logoImg = (c: HTMLElement) => c.querySelector("img");
+
     it("shows the emoji when the brand logo fails to load", () => {
-      render(<ProductIcon icon="💊" imageUrl="https://img.logo.dev/unknown.example" brandName="Nobrand" />);
-      fireEvent.error(screen.getByRole("img", { name: "Nobrand" }));
+      const { container } = render(
+        <ProductIcon icon="💊" imageUrl="https://img.logo.dev/unknown.example" brandName="Nobrand" />
+      );
+      fireEvent.error(logoImg(container)!);
       expect(screen.getByText("💊")).toBeInTheDocument();
-      expect(screen.queryByRole("img", { name: "Nobrand" })).not.toBeInTheDocument();
+      expect(logoImg(container)).toBeNull();
     });
 
     it("keeps the logo when it loads", () => {
-      render(<ProductIcon icon="💊" imageUrl="https://img.logo.dev/ok.example" brandName="Advil" />);
-      expect(screen.getByRole("img", { name: "Advil" })).toBeInTheDocument();
+      const { container } = render(
+        <ProductIcon icon="💊" imageUrl="https://img.logo.dev/ok.example" brandName="Advil" />
+      );
+      expect(logoImg(container)).not.toBeNull();
       expect(screen.queryByText("💊")).not.toBeInTheDocument();
     });
   });

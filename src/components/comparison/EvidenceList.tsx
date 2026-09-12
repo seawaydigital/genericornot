@@ -41,11 +41,11 @@ const evidenceTypeConfig: Record<string, { label: string; color: string }> = {
   },
   OTHER: {
     label: "Other",
-    color: "bg-gray-100 text-gray-500",
+    color: "bg-gray-100 text-gray-700",
   },
 };
 
-const fallbackType = { label: "Evidence", color: "bg-gray-100 text-gray-500" };
+const fallbackType = { label: "Evidence", color: "bg-gray-100 text-gray-700" };
 
 const confidenceConfig: Record<string, { label: string; color: string }> = {
   CONFIRMED: {
@@ -58,7 +58,7 @@ const confidenceConfig: Record<string, { label: string; color: string }> = {
   },
   UNVERIFIED: {
     label: "Unverified",
-    color: "bg-gray-100 text-gray-500",
+    color: "bg-gray-100 text-gray-700",
   },
 };
 
@@ -74,7 +74,7 @@ export function EvidenceList({ evidence }: EvidenceListProps) {
     return (
       <div className="glass rounded-2xl p-6">
         <h2 className="text-gray-900 font-semibold text-base mb-3">Evidence</h2>
-        <p className="text-gray-400 text-sm">No evidence submitted yet.</p>
+        <p className="text-gray-500 text-sm">No evidence submitted yet.</p>
       </div>
     );
   }
@@ -86,7 +86,7 @@ export function EvidenceList({ evidence }: EvidenceListProps) {
     <div className="glass rounded-2xl p-6">
       <h2 className="text-gray-900 font-semibold text-base mb-4">
         Evidence{" "}
-        <span className="text-gray-400 font-normal text-sm">({evidence.length})</span>
+        <span className="text-gray-500 font-normal text-sm">({evidence.length})</span>
       </h2>
       <div className="flex flex-col gap-4">
         {visible.map((entry) => {
@@ -111,11 +111,11 @@ export function EvidenceList({ evidence }: EvidenceListProps) {
                 >
                   {conf.label}
                 </span>
-                <span className="text-gray-400 text-xs">
+                <span className="text-gray-500 text-xs">
                   by{" "}
                   <span className="text-gray-500 font-medium">{entry.user.username}</span>
                 </span>
-                <span className="text-gray-300 text-xs">{formatDate(entry.createdAt)}</span>
+                <span className="text-gray-500 text-xs">{formatDate(entry.createdAt)}</span>
               </div>
               <p className="text-gray-600 text-sm leading-relaxed">{entry.content}</p>
               {entry.url && (

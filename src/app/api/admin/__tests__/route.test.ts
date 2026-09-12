@@ -16,9 +16,6 @@ const mockGetServerSession = vi.mocked(getServerSession);
 
 import { GET, POST } from "../route";
 
-const makeGetRequest = () =>
-  new NextRequest("http://localhost/api/admin", { method: "GET" });
-
 const makePostRequest = (body: unknown) =>
   new NextRequest("http://localhost/api/admin", {
     method: "POST",
@@ -106,8 +103,7 @@ describe("GET /api/admin", () => {
       mockPendingComparison,
     ]);
 
-    const req = makeGetRequest();
-    const res = await GET(req);
+        const res = await GET();
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -130,8 +126,7 @@ describe("GET /api/admin", () => {
   it("returns 403 for non-admin user", async () => {
     mockGetServerSession.mockResolvedValue(mockUserSession);
 
-    const req = makeGetRequest();
-    const res = await GET(req);
+        const res = await GET();
     const body = await res.json();
 
     expect(res.status).toBe(403);
@@ -142,8 +137,7 @@ describe("GET /api/admin", () => {
   it("returns 401 for unauthenticated request", async () => {
     mockGetServerSession.mockResolvedValue(null);
 
-    const req = makeGetRequest();
-    const res = await GET(req);
+        const res = await GET();
     const body = await res.json();
 
     expect(res.status).toBe(401);

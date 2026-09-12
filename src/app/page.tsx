@@ -115,14 +115,14 @@ export default async function Home() {
     ]);
 
   return (
-    <main className="min-h-screen">
+    <div className="min-h-screen">
       {/* Hero */}
       <section className="relative overflow-hidden py-24 sm:py-32 px-4 md:px-6 lg:px-8">
         <div className="absolute inset-0 gradient-mesh pointer-events-none" />
         <div className="relative mx-auto max-w-3xl text-center">
           <h1 className="animate-fade-up text-4xl font-bold tracking-tight text-[#0d1b4a] sm:text-5xl md:text-6xl">
             Is the generic version{" "}
-            <span className="font-[var(--font-instrument)] italic">worth it?</span>
+            <span className="font-serif italic">worth it?</span>
           </h1>
           <p className="animate-fade-up delay-100 mt-6 text-lg text-gray-500 max-w-2xl mx-auto leading-relaxed">
             Community-powered comparisons of store-brand vs name-brand products.
@@ -133,7 +133,7 @@ export default async function Home() {
             <SearchBar popular={POPULAR_SEARCHES} />
           </div>
 
-          <div className="animate-fade-up delay-300 mt-10 flex flex-wrap items-center justify-center gap-6 text-sm text-gray-400">
+          <div className="animate-fade-up delay-300 mt-10 flex flex-wrap items-center justify-center gap-6 text-sm text-gray-500">
             <span>
               <span className="text-[#0d1b4a] font-semibold">
                 {categories.length > 0
@@ -198,6 +198,6 @@ export default async function Home() {
         <CategoryGrid categories={categories} />
         <RecentActivity evidence={recentEvidence} comparisons={recentComparisons} />
       </div>
-    </main>
+    </div>
   );
 }

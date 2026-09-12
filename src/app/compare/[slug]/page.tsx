@@ -1,4 +1,5 @@
 import { cache } from "react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
@@ -175,6 +176,37 @@ export default async function ComparisonPage({ params }: PageProps) {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
       <div className="mx-auto max-w-6xl px-4 md:px-6 py-12">
+        <nav aria-label="Breadcrumb" className="mb-6">
+          <ol className="flex flex-wrap items-center gap-1.5 text-sm text-gray-500">
+            <li>
+              <Link href="/" className="transition-colors hover:text-gray-900">
+                Home
+              </Link>
+            </li>
+            {comparison.category && (
+              <>
+                <li aria-hidden="true" className="text-gray-300">
+                  /
+                </li>
+                <li>
+                  <Link
+                    href={`/categories/${comparison.category.slug}`}
+                    className="transition-colors hover:text-gray-900"
+                  >
+                    {comparison.category.name}
+                  </Link>
+                </li>
+              </>
+            )}
+            <li aria-hidden="true" className="text-gray-300">
+              /
+            </li>
+            <li aria-current="page" className="max-w-[16rem] truncate text-gray-700">
+              {comparison.nameBrandProductName}
+            </li>
+          </ol>
+        </nav>
+
         {/* 2-column layout on desktop */}
         <div className="lg:grid lg:grid-cols-3 lg:gap-8">
           {/* Main content */}
@@ -206,24 +238,6 @@ export default async function ComparisonPage({ params }: PageProps) {
               genericPrice={genericPrice}
               categoryIcon={comparison.category?.icon ?? "\u{1F4E6}"}
             />
-
-            {/* Vote breakdown inline */}
-            {live.totalVotes > 0 && (
-              <div className="grid grid-cols-3 gap-3 text-center text-xs">
-                <div className="glass rounded-2xl p-3">
-                  <p className="text-emerald-700 font-semibold text-sm">{voteCounts.sameQuality}</p>
-                  <p className="text-gray-400 mt-0.5">Worked the same</p>
-                </div>
-                <div className="glass rounded-2xl p-3">
-                  <p className="text-amber-700 font-semibold text-sm">{voteCounts.closeEnough}</p>
-                  <p className="text-gray-400 mt-0.5">Close enough</p>
-                </div>
-                <div className="glass rounded-2xl p-3">
-                  <p className="text-red-700 font-semibold text-sm">{voteCounts.notWorthIt}</p>
-                  <p className="text-gray-400 mt-0.5">Noticed a difference</p>
-                </div>
-              </div>
-            )}
 
             {/* Evidence list */}
             <EvidenceList evidence={evidence} />

@@ -54,17 +54,17 @@ export default async function UserProfilePage({ params }: PageProps) {
         <div>
           <h1 className="text-xl font-bold text-gray-900">{user.name}</h1>
           <p className="text-gray-500 text-sm">@{user.username}</p>
-          <p className="text-gray-400 text-xs mt-1">Member since {formatDate(user.createdAt)}</p>
+          <p className="text-gray-500 text-xs mt-1">Member since {formatDate(user.createdAt)}</p>
         </div>
         <div className="ml-auto flex gap-6 text-center">
-          <div><p className="text-gray-900 font-bold text-lg">{user.comparisons.length}</p><p className="text-gray-400 text-xs">Comparisons</p></div>
-          <div><p className="text-gray-900 font-bold text-lg">{user.evidence.length}</p><p className="text-gray-400 text-xs">Evidence</p></div>
+          <div><p className="text-gray-900 font-bold text-lg">{user.comparisons.length}</p><p className="text-gray-500 text-xs">Comparisons</p></div>
+          <div><p className="text-gray-900 font-bold text-lg">{user.evidence.length}</p><p className="text-gray-500 text-xs">Evidence</p></div>
         </div>
       </section>
 
       <section className="space-y-4">
-        <div className="accent-line"><h2 className="text-lg font-semibold text-gray-900">Submitted Comparisons <span className="text-gray-400 font-normal text-sm ml-2">({user.comparisons.length})</span></h2></div>
-        {user.comparisons.length === 0 ? (<p className="text-gray-400 text-sm">No comparisons submitted yet.</p>) : (
+        <div className="accent-line"><h2 className="text-lg font-semibold text-gray-900">Submitted Comparisons <span className="text-gray-500 font-normal text-sm ml-2">({user.comparisons.length})</span></h2></div>
+        {user.comparisons.length === 0 ? (<p className="text-gray-500 text-sm">No comparisons submitted yet.</p>) : (
           <div className="space-y-3">
             {user.comparisons.map((comp) => {
               const statusInfo = statusConfig[comp.status] ?? statusConfig.PENDING;
@@ -75,8 +75,8 @@ export default async function UserProfilePage({ params }: PageProps) {
                       <Link href={`/compare/${comp.slug}`} className="text-gray-900 font-medium hover:text-[#0d1b4a] transition-colors text-sm leading-snug block">{comp.genericProductName} vs {comp.nameBrandProductName}</Link>
                     ) : (<p className="text-gray-900 font-medium text-sm leading-snug">{comp.genericProductName} vs {comp.nameBrandProductName}</p>)}
                     <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                      {comp.category && <span className="text-gray-400 text-xs">{comp.category.icon} {comp.category.name}</span>}
-                      <span className="text-gray-300 text-xs">{formatDate(comp.createdAt)}</span>
+                      {comp.category && <span className="text-gray-500 text-xs">{comp.category.icon} {comp.category.name}</span>}
+                      <span className="text-gray-500 text-xs">{formatDate(comp.createdAt)}</span>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -91,18 +91,18 @@ export default async function UserProfilePage({ params }: PageProps) {
       </section>
 
       <section className="space-y-4">
-        <div className="accent-line"><h2 className="text-lg font-semibold text-gray-900">Evidence Contributions <span className="text-gray-400 font-normal text-sm ml-2">({user.evidence.length})</span></h2></div>
-        {user.evidence.length === 0 ? (<p className="text-gray-400 text-sm">No evidence submitted yet.</p>) : (
+        <div className="accent-line"><h2 className="text-lg font-semibold text-gray-900">Evidence Contributions <span className="text-gray-500 font-normal text-sm ml-2">({user.evidence.length})</span></h2></div>
+        {user.evidence.length === 0 ? (<p className="text-gray-500 text-sm">No evidence submitted yet.</p>) : (
           <div className="space-y-3">
             {user.evidence.map((ev) => (
               <div key={ev.id} className="glass rounded-2xl p-4">
                 <p className="text-gray-900 text-sm font-medium">{ev.title}</p>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
-                  <span className="text-gray-400 text-xs capitalize">{ev.type.replace(/_/g, " ").toLowerCase()}</span>
+                  <span className="text-gray-500 text-xs capitalize">{ev.type.replace(/_/g, " ").toLowerCase()}</span>
                   <span className="h-2.5 w-px bg-gray-200" />
                   <Link href={`/compare/${ev.comparison.slug}`} className="text-gray-500 hover:text-[#0d1b4a] transition-colors text-xs">{ev.comparison.genericProductName} vs {ev.comparison.nameBrandProductName}</Link>
                   <span className="h-2.5 w-px bg-gray-200" />
-                  <span className="text-gray-300 text-xs">{formatDate(ev.createdAt)}</span>
+                  <span className="text-gray-500 text-xs">{formatDate(ev.createdAt)}</span>
                 </div>
               </div>
             ))}

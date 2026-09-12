@@ -30,10 +30,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <meta name="fo-verify" content="6edb09d7-6a97-47ca-aa4d-962648e63384" />
       </head>
-      <body className={`${dmSans.className} bg-[#fafaf8] text-[#1a1a2e] min-h-screen flex flex-col antialiased`}>
+      <body className={`${dmSans.className} bg-background text-foreground min-h-screen flex flex-col antialiased`}>
         <Providers>
+          <a href="#main-content" className="skip-link">
+            Skip to content
+          </a>
           <Navbar />
-          <main className="flex-1">{children}</main>
+          <main id="main-content" className="flex-1">
+            {children}
+          </main>
           <Footer />
         </Providers>
         <Analytics />

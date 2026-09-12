@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ProductCard } from "@/components/comparison/ProductCard";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 interface TrendingComparison {
   id: string; slug: string;
@@ -26,17 +27,19 @@ export function TrendingSection({ comparisons }: TrendingSectionProps) {
         </div>
         <Link
           href="/categories"
-          className="text-sm text-gray-400 font-medium transition-colors hover:text-gray-600 group"
+          className="text-sm text-gray-500 font-medium transition-colors hover:text-gray-600 group"
         >
           View all <span className="inline-block transition-transform group-hover:translate-x-0.5">&rarr;</span>
         </Link>
       </div>
 
       {top6.length === 0 ? (
-        <p className="text-gray-400 text-sm">
-          Nothing verified yet — comparisons appear here once their equivalence
-          is backed by a source.
-        </p>
+        <EmptyState
+          icon="🔍"
+          title="Nothing verified yet"
+          description="Comparisons appear here once their equivalence is backed by a source."
+          action={{ label: "Submit a comparison", href: "/submit" }}
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {top6.map((comparison) => (
