@@ -17,7 +17,7 @@ Community-driven website where users look up, vote on, and contribute evidence a
 - **Styling:** Tailwind CSS v4
 - **Brand Logos:** logo.dev API (free tier 500K req/month, token in `NEXT_PUBLIC_LOGO_DEV_TOKEN`)
 - **Hosting:** Vercel (auto-deploys from GitHub master branch)
-- **Testing:** Vitest 4.1.2 + React Testing Library + happy-dom (461 tests passing)
+- **Testing:** Vitest 4.1.2 + React Testing Library + happy-dom (505 tests passing)
 - **Search:** PostgreSQL full-text search (tsvector + trigram) — migration applied, 100 rows indexed. Falls back to Prisma `contains` if tsvector unavailable.
 
 ## Visual Design
@@ -245,7 +245,7 @@ Color tokens: `--background: #fafaf8`, `--navy: #0d1b4a`, `--navy-light: #1e3a7a
 
 ```bash
 npm run dev          # Start dev server (port 3000)
-npm test             # Run Vitest tests (461 tests)
+npm test             # Run Vitest tests (505 tests)
 npm run test:watch   # Watch mode
 npm run build        # Build (includes prisma generate)
 npx prisma db push   # Push schema to database
@@ -274,13 +274,28 @@ npx tsx scripts/fix-integrity.ts
 npx tsx scripts/generate-drug-pages.ts --limit 300
 ```
 
-**Launch order:** import Orange Book → `fix-integrity.ts --apply` →
-`generate-drug-pages.ts --apply` → submit sitemap.
+```bash
+# Additive half of the equivalence schema change (enum + 5 columns + index).
+# Safe while the old code is still deployed; `prisma db push` afterwards
+# drops the unused fdaGenericDrugId column once the new code is live.
+npx tsx prisma/apply-equivalence-migration.ts
+```
+
+**Launch order:** `apply-equivalence-migration.ts` → deploy →
+`npx prisma db push` (drops `fdaGenericDrugId`) → `fix-integrity.ts --apply`
+→ `generate-drug-pages.ts --apply` → submit sitemap. The Orange Book import
+has already been run on production (48,083 `FdaDrug` rows as of 2026-09-12).
+
+⚠️ **Never run a bare `prisma db push` for this schema against production
+before the new code is deployed.** It drops `fdaGenericDrugId`, which the
+previously deployed code still selects, so every comparison query would fail
+until the deploy finishes.
 
 ⚠️ **The production database still holds the fabricated vote counters.** The
 code no longer produces or displays them, but the stored values remain until
 `fix-integrity.ts --apply` is run against production. Unpublishing sets status
-to PENDING, so it is reversible.
+to PENDING, so it is reversible. As of 2026-09-12 production has exactly one
+real `Vote` row.
 
 Point your local `.env` `DATABASE_URL` at the target database (prod or dev) before running. The user must have signed in at least once so their `User` row exists. Script is idempotent.
 
@@ -291,7 +306,10 @@ Point your local `.env` `DATABASE_URL` at the target database (prod or dev) befo
 - **Prisma db push** (not migrate dev) — used for initial setup; search vector migration stored separately
 - **prisma generate in build** — `package.json` build script runs `prisma generate && next build`; `postinstall` also runs `prisma generate` for Vercel deployments
 - **Rate limiting in API route handlers** (not edge middleware) — edge middleware is stateless on Vercel
-- **ISR caching** — comparison pages (60s), category pages (5min), homepage (2min), search (always dynamic)
+- **ISR caching** — comparison pages (60s), category pages (5min), homepage (2min), search (always dynamic). **The comparison page must never read cookies or headers** (`getServerSession`, `headers()`, `cookies()`): doing so silently opts the route out of ISR. The reader's own vote is fetched client-side by `VoteButtons` from `GET /api/votes`; vote and evidence POSTs call `revalidatePath` so the cache stays current.
+- **`notFound()` is raised from `generateMetadata`** on the comparison page, not only the page body. Thrown after the loading shell has streamed it can only yield a 200 (a soft 404); metadata resolves before the response starts.
+- **Security headers in `next.config.ts`** — X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy. No CSP yet: Next's inline scripts and Vercel Analytics need a nonce-based policy from middleware.
+- **Test fixtures come from `src/test/fixtures.ts`** (`makeComparison`, `makeCategory`, `makeUser`, `makeSession`) so a schema addition does not break every hand-written row literal. `asMock()` in `mock-prisma.ts` types Prisma's overloaded `groupBy`.
 - **Server components by default** — client components only for interactive parts (voting, forms, sign-in)
 - **Flat categories** for v1 — hierarchical deferred to v2
 - **Brand-first UX** — cards lead with name brand product, show generic status as verdict indicator
@@ -348,10 +366,12 @@ See `.env.example` for required variables:
 
 - [ ] **Error tracking** — No Sentry. Route-level (`src/app/error.tsx`) and root (`src/app/global-error.tsx`) error boundaries exist as safety nets.
 - [ ] **Search Console / Bing Webmaster Tools** — Sitemap exists at `/sitemap.xml` but not yet submitted to Google Search Console or Bing Webmaster Tools.
+- [ ] **CSP** — needs nonce-based middleware; the other security headers are set.
 - [ ] **Facebook app icon** — Meta developer portal requires 1024×1024 icon for app store listing (not blocking functionality).
 
 ## What's DONE (recently completed)
 
+- [x] **Site review fixes (2026-09-12)** — Merged `site-architecture` (fact-first equivalence layer) and `ui-polish` (WCAG AA contrast, keyboard nav, EmptyState) branches. Fixed: ISR silently defeated on comparison pages (session read → dynamic); comparison row fetched twice per request; soft 404 for unknown slugs; "Prilosec Prilosec OTC" brand duplication in titles/descriptions/JSON-LD; blank box when logo.dev 404s; missing security headers; 35 tsc errors and 11 eslint errors in tests; `tsconfig.tsbuildinfo` tracked in git.
 - [x] **Pre-launch cleanup (2026-04-16)** — Dropped Microsoft (AzureAD) provider, Resend email magic link, and Cloudflare R2 image upload (all dead code). Removed `@aws-sdk/client-s3`, `resend`, `nodemailer`, `@types/nodemailer` deps. Added "Report a problem" mailto link in footer pointing to andrew@genericornot.com.
 - [x] **Google OAuth fixed and live** — Root cause was www/non-www domain mismatch (Vercel was redirecting genericornot.com → www; flipped so www → genericornot.com). Google Cloud redirect URI: `https://genericornot.com/api/auth/callback/google`
 - [x] **Facebook OAuth live** — Meta app "Generic or Not" created, published, credentials in Vercel. Callback: `https://genericornot.com/api/auth/callback/facebook`
@@ -368,7 +388,7 @@ See `.env.example` for required variables:
 ## Conventions
 
 - Tests colocated in `__tests__/` directories next to source
-- All 461 tests must pass before pushing
+- All 505 tests must pass before pushing; `npx tsc --noEmit` and `npx eslint src --max-warnings=0` must be clean
 - All new comparisons start as PENDING, require admin approval
 - One vote per user per comparison (upsert pattern)
 - Slugs auto-generated from product names with collision suffix
