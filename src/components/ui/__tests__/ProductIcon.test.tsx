@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
 import { ProductIcon } from "../ProductIcon";
 
@@ -50,5 +50,22 @@ describe("ProductIcon", () => {
     const div = container.firstChild as HTMLElement;
     expect(div.className).toContain("rounded-2xl");
     expect(div.className).toContain("bg-gray-50");
+  });
+
+  // logo.dev returns 404 for brands it does not know. Without a fallback the
+  // card shows an empty white square where the brand mark should be.
+  describe("logo fallback", () => {
+    it("shows the emoji when the brand logo fails to load", () => {
+      render(<ProductIcon icon="💊" imageUrl="https://img.logo.dev/unknown.example" brandName="Nobrand" />);
+      fireEvent.error(screen.getByRole("img", { name: "Nobrand" }));
+      expect(screen.getByText("💊")).toBeInTheDocument();
+      expect(screen.queryByRole("img", { name: "Nobrand" })).not.toBeInTheDocument();
+    });
+
+    it("keeps the logo when it loads", () => {
+      render(<ProductIcon icon="💊" imageUrl="https://img.logo.dev/ok.example" brandName="Advil" />);
+      expect(screen.getByRole("img", { name: "Advil" })).toBeInTheDocument();
+      expect(screen.queryByText("💊")).not.toBeInTheDocument();
+    });
   });
 });

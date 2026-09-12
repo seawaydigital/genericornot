@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import Image from "next/image";
 import { getBrandLogoUrl } from "@/lib/brand-logos";
 
@@ -29,12 +32,16 @@ export function ProductIcon({
   className = "",
 }: ProductIconProps) {
   const logoUrl = imageUrl ?? (brandName ? getBrandLogoUrl(brandName, sizePx[size] * 2) : null);
+  // logo.dev 404s for brands it does not know; fall back to the category emoji
+  // rather than leaving an empty square.
+  const [logoFailed, setLogoFailed] = useState(false);
+  const showLogo = logoUrl !== null && !logoFailed;
 
   return (
     <div
       className={`flex items-center justify-center rounded-2xl bg-gray-50 border border-gray-200 ${sizeClasses[size]} ${className}`}
     >
-      {logoUrl ? (
+      {showLogo ? (
         <Image
           src={logoUrl}
           alt={brandName ?? "brand logo"}
@@ -42,6 +49,7 @@ export function ProductIcon({
           height={sizePx[size]}
           className="object-contain rounded-xl"
           unoptimized
+          onError={() => setLogoFailed(true)}
         />
       ) : (
         <span role="img">{icon}</span>
