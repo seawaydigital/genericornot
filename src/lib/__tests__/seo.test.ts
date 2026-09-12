@@ -199,3 +199,55 @@ describe("getComparisonJsonLd", () => {
     expect(jsonLd.description).toContain("Same Quality");
   });
 });
+
+describe("brand name de-duplication", () => {
+  // Seed data usually stores the product name with the brand already in it
+  // ("Prilosec OTC (Omeprazole 20mg)" under brand "Prilosec"), so naively
+  // prefixing the brand produces "Prilosec Prilosec OTC …" in titles.
+  const prefixed = {
+    ...baseComparison,
+    nameBrand: "Prilosec",
+    nameBrandProductName: "Prilosec OTC (Omeprazole 20mg)",
+    genericBrand: "Equate",
+    genericProductName: "Equate Omeprazole 20mg",
+  };
+
+  it("does not repeat the name brand in the title when the product name already starts with it", () => {
+    const meta = getComparisonMetadata(prefixed);
+    expect(meta.title).toBe("Prilosec OTC (Omeprazole 20mg) — Generic Alternative | GenericOrNot");
+  });
+
+  it("does not repeat either brand in the description", () => {
+    const meta = getComparisonMetadata(prefixed);
+    expect(meta.description).not.toContain("Prilosec Prilosec");
+    expect(meta.description).not.toContain("Equate Equate");
+  });
+
+  it("does not repeat either brand in the JSON-LD description", () => {
+    const ld = getComparisonJsonLd(prefixed) as { description: string };
+    expect(ld.description).not.toContain("Prilosec Prilosec");
+    expect(ld.description).not.toContain("Equate Equate");
+  });
+
+  it("matches the brand prefix case-insensitively", () => {
+    const meta = getComparisonMetadata({
+      ...prefixed,
+      nameBrand: "PRILOSEC",
+    });
+    expect(meta.title).toBe("Prilosec OTC (Omeprazole 20mg) — Generic Alternative | GenericOrNot");
+  });
+
+  it("still prefixes the brand when the product name does not contain it", () => {
+    const meta = getComparisonMetadata(baseComparison);
+    expect(meta.title).toBe("Pfizer Advil — Generic Alternative | GenericOrNot");
+  });
+
+  it("does not treat a brand that is merely a prefix of a longer word as present", () => {
+    const meta = getComparisonMetadata({
+      ...baseComparison,
+      nameBrand: "Ad",
+      nameBrandProductName: "Advil",
+    });
+    expect(meta.title).toBe("Ad Advil — Generic Alternative | GenericOrNot");
+  });
+});

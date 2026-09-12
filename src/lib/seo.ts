@@ -25,10 +25,26 @@ interface CategoryForSeo {
 
 const BASE_URL = "https://genericornot.com";
 
-export function getComparisonMetadata(comparison: ComparisonForSeo): Metadata {
-  const title = `${comparison.nameBrand} ${comparison.nameBrandProductName} — Generic Alternative | GenericOrNot`;
+/**
+ * "Prilosec" + "Prilosec OTC (Omeprazole 20mg)" should read as the product
+ * name alone; the seed usually stores product names with the brand already in
+ * them. Only a whole-word prefix counts, so brand "Ad" still prefixes "Advil".
+ */
+export function brandedName(brand: string, productName: string): string {
+  const b = brand.trim();
+  const p = productName.trim();
+  const startsWithBrand =
+    p.toLowerCase().startsWith(b.toLowerCase()) &&
+    (p.length === b.length || /[\s(,-]/.test(p[b.length]));
+  return b === "" || startsWithBrand ? p : `${b} ${p}`;
+}
 
-  const question = `Is ${comparison.genericBrand} ${comparison.genericProductName} (${comparison.genericStore}) the same quality as ${comparison.nameBrand} ${comparison.nameBrandProductName}?`;
+export function getComparisonMetadata(comparison: ComparisonForSeo): Metadata {
+  const nameBrandFull = brandedName(comparison.nameBrand, comparison.nameBrandProductName);
+  const genericFull = brandedName(comparison.genericBrand, comparison.genericProductName);
+  const title = `${nameBrandFull} — Generic Alternative | GenericOrNot`;
+
+  const question = `Is ${genericFull} (${comparison.genericStore}) the same quality as ${nameBrandFull}?`;
 
   // Only make a community claim when real votes back it. With no votes there is
   // nothing to report, so the description stays with the question alone.
@@ -121,7 +137,7 @@ export function getComparisonJsonLd(comparison: ComparisonForSeo): object {
     "@context": "https://schema.org",
     "@type": "Product",
     name: comparison.nameBrandProductName,
-    description: `Community comparison: ${comparison.genericBrand} ${comparison.genericProductName} vs ${comparison.nameBrand} ${comparison.nameBrandProductName}. Verdict: ${formatVerdict(comparison.verdict)}.`,
+    description: `Community comparison: ${brandedName(comparison.genericBrand, comparison.genericProductName)} vs ${brandedName(comparison.nameBrand, comparison.nameBrandProductName)}. Verdict: ${formatVerdict(comparison.verdict)}.`,
     url: `${BASE_URL}/compare/${comparison.slug}`,
     ...(comparison.category ? { category: comparison.category.name } : {}),
     offers,
