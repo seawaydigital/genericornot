@@ -87,6 +87,7 @@ model User {
   votes       Vote[]
   evidence    Evidence[]
   comparisons ProductComparison[] @relation("SubmittedBy")
+  brandItems  BrandItem[]         @relation("BrandItemSubmittedBy")
 
   accounts Account[]
   sessions Session[]
@@ -136,6 +137,30 @@ model Category {
   comparisonCount Int    @default(0)
 
   comparisons ProductComparison[]
+  brandItems  BrandItem[]
+}
+
+/// A name-brand product a shopper recognises ("General Mills Cheerios").
+/// Its store-brand alternatives are ProductComparison rows pointing here.
+/// Pharma comparisons never belong to a BrandItem.
+model BrandItem {
+  id            String           @id @default(uuid())
+  slug          String           @unique
+  name          String
+  brand         String
+  size          String?
+  categoryId    String
+  status        ComparisonStatus @default(PENDING)
+  submittedById String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  category     Category            @relation(fields: [categoryId], references: [id])
+  submittedBy  User?               @relation("BrandItemSubmittedBy", fields: [submittedById], references: [id])
+  alternatives ProductComparison[]
+
+  @@index([categoryId])
+  @@index([status])
 }
 
 model FdaDrug {
@@ -224,6 +249,9 @@ model ProductComparison {
   // Freeform allergen/ingredient notes
   allergenNotes        String?
 
+  // Grocery and household rows belong to a BrandItem hub; pharma rows do not.
+  brandItemId          String?
+
   searchVector         Unsupported("tsvector")?
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
@@ -232,12 +260,14 @@ model ProductComparison {
   submittedBy User?      @relation("SubmittedBy", fields: [submittedById], references: [id])
   votes       Vote[]
   evidence    Evidence[]
+  brandItem   BrandItem? @relation(fields: [brandItemId], references: [id])
 
   @@index([status])
   @@index([categoryId])
   @@index([verdict])
   @@index([totalVotes(sort: Desc)])
   @@index([activeIngredient])
+  @@index([brandItemId])
 }
 
 model Vote {

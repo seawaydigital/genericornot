@@ -1,4 +1,4 @@
-import type { Category, ProductComparison, User } from "@prisma/client";
+import type { BrandItem, Category, ProductComparison, User } from "@prisma/client";
 
 /**
  * Prisma types prices as Decimal, but the mocked client never converts and
@@ -52,6 +52,7 @@ export function makeComparison(overrides: Partial<ComparisonRow> = {}): ProductC
     typicalSavingsPctMin: null,
     typicalSavingsPctMax: null,
     allergenNotes: null,
+    brandItemId: null,
     createdAt: new Date("2026-04-01"),
     updatedAt: new Date("2026-04-01"),
     ...overrides,
@@ -89,5 +90,21 @@ export function makeSession(overrides: Partial<ReturnType<typeof makeUser>> = {}
   return {
     user: { id: u.id, name: u.name, email: u.email, image: u.image, role: u.role, username: u.username },
     expires: "2099-01-01",
+  };
+}
+
+export function makeBrandItem(overrides: Partial<BrandItem> = {}): BrandItem {
+  return {
+    id: "bi-1",
+    slug: "general-mills-cheerios",
+    name: "Cheerios",
+    brand: "General Mills",
+    size: null,
+    categoryId: "cat-1",
+    status: "APPROVED",
+    submittedById: null,
+    createdAt: new Date("2026-04-01"),
+    updatedAt: new Date("2026-04-01"),
+    ...overrides,
   };
 }
