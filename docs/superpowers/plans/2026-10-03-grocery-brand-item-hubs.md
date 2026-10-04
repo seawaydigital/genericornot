@@ -15,6 +15,8 @@
 - Homepage grocery suggestions are coffee, ketchup, tuna, yogurt, flour, spaghetti — chosen because the seed actually has those items (cereal/peanut butter/paper towels do not resolve).
 - Category counts keep counting approved comparisons (each store version is a comparison), rather than hubs + standalone.
 - Grocery pair pages hide the "We haven't verified this one yet" banner; it still shows on pharma pages and whenever a grocery row has a sourced basis.
+- Top Rated shows most-rated store brands (live votes) above verified generics.
+- The submit form does not prefill the name-brand price from earlier alternatives (deferred; prices vary by store).
 
 **Ground rules for every task:**
 - Work in the worktree root. Run commands from there.
@@ -1747,7 +1749,12 @@ export function safeCallbackUrl(raw: string | string[] | null | undefined): stri
   if (typeof value !== "string" || value.length === 0) return "/";
   if (!value.startsWith("/")) return "/";
   if (value.startsWith("//") || value.startsWith("/\\")) return "/";
-  if (/[\u0000-\u001f\u007f]/.test(value)) return "/";
+  // A char-code loop rather than a regex: eslint's no-control-regex rejects
+  // control characters in a pattern.
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return "/";
+  }
   return value;
 }
 ```
@@ -4006,4 +4013,2853 @@ git commit -m "feat(home): grocery-first homepage with brand item hubs; pharmacy
 
 ---
 
-> **PLAN INCOMPLETE — drafting paused at Task 17 (usage limit).** Still to write, per the spec: Task 18 category page (hubs + `brandItemId: null` standalone list), Task 19 top-rated, Task 20 search collapse (`brandItemSlug/Name/Brand` in both search paths + search page), Task 21 sitemap, Task 22 navbar ("Add an item", "Pharmacy" + Navbar test), Task 23 `/api/brand-items`, Task 24 comparisons POST (`brandItemId`, admin auto-approve, note → evidence), Task 25 two-step submit form, Task 26 admin API/queue/page, Task 27 seed hubs, Task 28 CLAUDE.md, Task 29 full verification, and Phase 3 launch steps (spec §8). Do not execute past Task 17 until these are written.
+
+### Task 18: Category page — hubs plus standalone comparisons
+
+**Files:**
+- Modify: `src/app/categories/[slug]/page.tsx`
+- Test: `src/app/categories/[slug]/__tests__/page.test.tsx` (new)
+
+- [ ] **Step 1: Write the failing test**
+
+```tsx
+import { render } from "@testing-library/react";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { prismaMock } from "@/test/mock-prisma";
+import { makeBrandItem, makeCategory, makeComparison } from "@/test/fixtures";
+
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...props }: { href: string; children: React.ReactNode; [key: string]: unknown }) => (
+    <a href={href} {...props}>{children}</a>
+  ),
+}));
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/categories/grocery",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+import CategoryPage from "../page";
+
+const render_ = async (searchParams: Record<string, string> = {}) =>
+  render(
+    await CategoryPage({
+      params: Promise.resolve({ slug: "grocery" }),
+      searchParams: Promise.resolve(searchParams),
+    })
+  );
+
+describe("CategoryPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prismaMock.category.findUnique.mockResolvedValue({
+      ...makeCategory(),
+      _count: { comparisons: 1 },
+    } as never);
+    prismaMock.productComparison.findMany.mockResolvedValue([] as never);
+    prismaMock.productComparison.count.mockResolvedValue(0);
+    prismaMock.brandItem.findMany.mockResolvedValue([
+      {
+        ...makeBrandItem(),
+        category: { icon: "🛒" },
+        alternatives: [{ ...makeComparison({ id: "a1" }), votes: [] }],
+      },
+    ] as never);
+  });
+
+  it("lists brand item hubs for the category", async () => {
+    const { container } = await render_();
+    expect(container.querySelector('a[href="/item/general-mills-cheerios"]')).not.toBeNull();
+    expect(prismaMock.brandItem.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ categoryId: "cat-1" }) })
+    );
+  });
+
+  it("lists only comparisons that are not already inside a hub", async () => {
+    await render_();
+    expect(prismaMock.productComparison.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ brandItemId: null }) })
+    );
+  });
+
+  it("shows hubs on the first page only", async () => {
+    await render_({ page: "2" });
+    expect(prismaMock.brandItem.findMany).not.toHaveBeenCalled();
+  });
+
+  it("does not show the empty state when the category has hubs", async () => {
+    const { container } = await render_();
+    expect(container.textContent).not.toMatch(/does not have any comparisons yet/i);
+  });
+});
+```
+
+If `CategoryFilter` needs a `next/navigation` export not listed in the mock above, read `src/components/category/CategoryFilter.tsx` and add that export to the mock.
+
+- [ ] **Step 2: Run to see it fail**
+
+Run: `npx vitest run "src/app/categories/[slug]/__tests__/page.test.tsx"` → FAIL.
+
+- [ ] **Step 3: Edit `src/app/categories/[slug]/page.tsx`**
+
+(a) Add imports after the `EmptyState` import:
+
+```tsx
+import { BrandItemCard } from "@/components/hub/BrandItemCard";
+import { getHubCards } from "@/lib/hub-queries";
+```
+
+(b) In `getComparisons`, change the `where` object to:
+
+```ts
+    const where = {
+      categoryId,
+      status: "APPROVED" as const,
+      // Grocery alternatives are listed through their hub card instead.
+      brandItemId: null,
+      ...(verdict ? { verdict: verdict as "SAME_QUALITY" | "CLOSE_ENOUGH" | "NOT_WORTH_IT" | "MIXED" | "PENDING" } : {}),
+    };
+```
+
+(c) In `CategoryPage`, directly after the `const { comparisons, total } = await getComparisons(...)` call, add:
+
+```ts
+  // Hubs are few per category, so they are not paginated: page 1 shows them all.
+  const hubs = page === 1 ? await getHubCards({ categoryId: category.id }, 120) : [];
+```
+
+(d) Directly before the `{/* Comparisons grid */}` comment, add:
+
+```tsx
+        {hubs.length > 0 && (
+          <section aria-labelledby="brand-items-heading" className="mb-12">
+            <h2 id="brand-items-heading" className="mb-4 text-lg font-semibold text-gray-900">
+              Name-brand items
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {hubs.map((hub) => (
+                <BrandItemCard key={hub.slug} {...hub} />
+              ))}
+            </div>
+          </section>
+        )}
+```
+
+(e) Change the grid condition `{comparisons.length === 0 ? (` to `{comparisons.length === 0 && hubs.length === 0 ? (`, and change the `) : (` that opens the comparisons grid `<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">` to `) : comparisons.length === 0 ? null : (`.
+
+- [ ] **Step 4: Run the tests**
+
+Run: `npx vitest run "src/app/categories/[slug]/__tests__/page.test.tsx"` → PASS. Run: `npx tsc --noEmit` → no output.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add "src/app/categories/[slug]"
+git commit -m "feat(categories): list brand item hubs; keep standalone comparisons below"
+```
+
+---
+
+### Task 19: Top Rated — most-rated store brands, then verified generics
+
+**Files:**
+- Rewrite: `src/app/top-rated/page.tsx`
+- Modify: `src/app/top-rated/__tests__/page.test.tsx`
+
+- [ ] **Step 1: Update the tests**
+
+In `src/app/top-rated/__tests__/page.test.tsx`:
+
+- In `beforeEach`, add: `prismaMock.brandItem.findMany.mockResolvedValue([] as never);`
+- Add `import { makeBrandItem, makeComparison } from "@/test/fixtures";` after the `prismaMock` import.
+- Delete the test `"describes itself by evidence rather than by ratings"` and add:
+
+```ts
+  it("ranks store brands by real ratings and leaves out unrated ones", async () => {
+    const hub = (slug: string, votes: number) => ({
+      ...makeBrandItem({ slug }),
+      category: { icon: "🛒" },
+      alternatives: [
+        {
+          ...makeComparison({ id: `${slug}-a` }),
+          votes: Array.from({ length: votes }, () => ({ value: "SAME_QUALITY" })),
+        },
+      ],
+    });
+    prismaMock.brandItem.findMany.mockResolvedValue([hub("unrated", 0), hub("rated", 2)] as never);
+
+    const { container } = render(await TopRatedPage());
+
+    expect(screen.getByRole("heading", { name: /most-rated store brands/i })).toBeInTheDocument();
+    expect(container.querySelector('a[href="/item/rated"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/item/unrated"]')).toBeNull();
+  });
+
+  it("says plainly when nobody has rated anything yet", async () => {
+    const { container } = render(await TopRatedPage());
+    expect(container.textContent ?? "").toMatch(/no ratings yet/i);
+  });
+
+  it("keeps a verified generics section", async () => {
+    render(await TopRatedPage());
+    expect(screen.getByRole("heading", { name: /verified generics/i })).toBeInTheDocument();
+  });
+```
+
+- [ ] **Step 2: Run to see failures**
+
+Run: `npx vitest run src/app/top-rated/__tests__/page.test.tsx` → FAIL on the new tests.
+
+- [ ] **Step 3: Replace `src/app/top-rated/page.tsx`**
+
+```tsx
+import type { Metadata } from "next";
+import { prisma } from "@/lib/db";
+import { ProductCard } from "@/components/comparison/ProductCard";
+import { BrandItemCard } from "@/components/hub/BrandItemCard";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { getHubCards } from "@/lib/hub-queries";
+
+export const revalidate = 120;
+
+export const metadata: Metadata = {
+  title: "Top Rated — GenericOrNot",
+  description:
+    "The store brands shoppers have rated most, and the generics whose equivalence is backed by a source you can check.",
+};
+
+async function getMostRated() {
+  // Ranked by live Vote rows (summarizeHub tallies them); unrated hubs are left out.
+  const hubs = await getHubCards({}, 120);
+  return hubs
+    .filter((h) => h.totalVotes > 0)
+    .sort((a, b) => b.totalVotes - a.totalVotes)
+    .slice(0, 12);
+}
+
+async function getVerified() {
+  try {
+    const rows = await prisma.productComparison.findMany({
+      // Only pages where we can actually show the evidence.
+      where: {
+        status: "APPROVED",
+        equivalenceBasis: { not: "UNVERIFIED" },
+      },
+      // EquivalenceBasis is declared strongest-first in schema.prisma, and
+      // Postgres orders enums by declaration order — so ascending is
+      // strongest-evidence-first. That declaration order is load-bearing.
+      orderBy: { equivalenceBasis: "asc" },
+      take: 24,
+      include: { category: true },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      slug: r.slug,
+      genericProductName: r.genericProductName,
+      genericBrand: r.genericBrand,
+      genericStore: r.genericStore,
+      genericPrice: r.genericPrice ? Number(r.genericPrice) : null,
+      nameBrandProductName: r.nameBrandProductName,
+      nameBrand: r.nameBrand,
+      nameBrandPrice: r.nameBrandPrice ? Number(r.nameBrandPrice) : null,
+      verdict: r.verdict,
+      totalVotes: r.totalVotes,
+      category: r.category ? { name: r.category.name, icon: r.category.icon } : undefined,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export default async function TopRatedPage() {
+  const [mostRated, verified] = await Promise.all([getMostRated(), getVerified()]);
+
+  return (
+    <div className="min-h-screen">
+      <div className="mx-auto max-w-7xl px-4 md:px-6 lg:px-8 py-12 space-y-16">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-900 tracking-tight">Top Rated</h1>
+          <p className="mt-2 text-gray-500 text-sm">
+            Store brands with the most shopper ratings, and generics whose equivalence is
+            backed by a source.
+          </p>
+        </div>
+
+        <section aria-labelledby="most-rated-heading">
+          <h2 id="most-rated-heading" className="mb-6 text-xl font-semibold text-gray-900">
+            Most-rated store brands
+          </h2>
+          {mostRated.length === 0 ? (
+            <div className="glass rounded-2xl p-12 text-center">
+              <EmptyState
+                icon="🛒"
+                title="No ratings yet"
+                description="Store brands appear here once shoppers rate them. Pick an item and tell us if its store brand is worth it."
+                action={{ label: "Browse categories", href: "/categories" }}
+              />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {mostRated.map((hub) => (
+                <BrandItemCard key={hub.slug} {...hub} />
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section aria-labelledby="verified-heading">
+          <h2 id="verified-heading" className="mb-6 text-xl font-semibold text-gray-900">
+            Verified generics
+          </h2>
+          {verified.length === 0 ? (
+            <div className="glass rounded-2xl p-12 text-center">
+              <EmptyState
+                icon="📦"
+                title="Nothing verified yet"
+                description="Comparisons appear here once their equivalence is backed by a source."
+                action={{ label: "Add an item", href: "/submit" }}
+              />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {verified.map((comparison) => (
+                <ProductCard key={comparison.id} {...comparison} />
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+```
+
+- [ ] **Step 4: Run the tests**
+
+Run: `npx vitest run src/app/top-rated/__tests__/page.test.tsx` → PASS. Run: `npx tsc --noEmit` → no output.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/app/top-rated
+git commit -m "feat(top-rated): most-rated store brands from real votes, then verified generics"
+```
+
+---
+
+### Task 20: Search — one card per brand item
+
+**Files:**
+- Modify: `src/lib/search.ts`, `src/lib/__tests__/search.test.ts`
+- Modify: `src/app/search/page.tsx`, `src/app/search/__tests__/page.test.tsx`
+
+- [ ] **Step 1: Write the failing tests**
+
+Append inside `describe("searchComparisons", ...)` in `src/lib/__tests__/search.test.ts`:
+
+```ts
+  it("marks results that belong to an approved brand item hub", async () => {
+    prismaMock.productComparison.findMany.mockResolvedValue([
+      {
+        ...mockComparison,
+        brandItem: { slug: "kelloggs-frosted-flakes", name: "Frosted Flakes", brand: "Kellogg's", status: "APPROVED" },
+      },
+    ] as never);
+    prismaMock.productComparison.count.mockResolvedValue(1);
+
+    const result = await searchComparisons("cereal");
+
+    expect(result.results[0]).toMatchObject({
+      brandItemSlug: "kelloggs-frosted-flakes",
+      brandItemName: "Frosted Flakes",
+      brandItemBrand: "Kellogg's",
+    });
+  });
+
+  it("ignores a hub that is not approved", async () => {
+    prismaMock.productComparison.findMany.mockResolvedValue([
+      { ...mockComparison, brandItem: { slug: "x", name: "X", brand: "Y", status: "PENDING" } },
+    ] as never);
+    prismaMock.productComparison.count.mockResolvedValue(1);
+
+    const result = await searchComparisons("cereal");
+
+    expect(result.results[0].brandItemSlug).toBeNull();
+  });
+```
+
+In `src/app/search/__tests__/page.test.tsx`:
+
+- In the existing test `"shows result count when results are found"`, add these three properties to the result object, next to `genericPrice: null,`:
+
+```ts
+          brandItemSlug: null,
+          brandItemName: null,
+          brandItemBrand: null,
+```
+
+- Append before the final `});`:
+
+```tsx
+  it("collapses store brands of the same item into one hub card", async () => {
+    const { searchComparisons } = await import("@/lib/search");
+    const row = (id: string) => ({
+      ...makeComparison({ id, slug: `pair-${id}` }),
+      genericPrice: 2,
+      nameBrandPrice: 4,
+      category: { id: "cat-1", name: "Grocery", slug: "grocery", icon: "🛒", comparisonCount: 2 },
+      brandItemSlug: "kelloggs-frosted-flakes",
+      brandItemName: "Frosted Flakes",
+      brandItemBrand: "Kellogg's",
+    });
+    vi.mocked(searchComparisons).mockResolvedValueOnce({
+      results: [row("1"), row("2")],
+      total: 2,
+      page: 1,
+      totalPages: 1,
+    });
+
+    const { container } = render(
+      await SearchPage({ searchParams: Promise.resolve({ q: "frosted flakes" }) })
+    );
+
+    expect(container.querySelectorAll('a[href="/item/kelloggs-frosted-flakes"]')).toHaveLength(1);
+    expect(container.querySelector('a[href="/compare/pair-1"]')).toBeNull();
+  });
+```
+
+- [ ] **Step 2: Run to see failures**
+
+Run: `npx vitest run src/lib/__tests__/search.test.ts src/app/search` → FAIL.
+
+- [ ] **Step 3: Edit `src/lib/search.ts`**
+
+(a) In the `$queryRawUnsafe<Array<{ ... }>>` row type in `searchWithVector`, add after `categoryIcon: string | null;`:
+
+```ts
+    brandItemSlug: string | null;
+    brandItemName: string | null;
+    brandItemBrand: string | null;
+```
+
+(b) In that query's `SELECT`, after the line `c.name as "categoryName", c.icon as "categoryIcon",` add:
+
+```sql
+      bi.slug as "brandItemSlug", bi.name as "brandItemName", bi.brand as "brandItemBrand",
+```
+
+and after `LEFT JOIN "Category" c ON pc."categoryId" = c.id` add:
+
+```sql
+    LEFT JOIN "BrandItem" bi ON pc."brandItemId" = bi.id AND bi.status = 'APPROVED'
+```
+
+(c) In `searchWithContains`, change `include: { category: true },` to:
+
+```ts
+      include: {
+        category: true,
+        brandItem: { select: { slug: true, name: true, brand: true, status: true } },
+      },
+```
+
+and change its `return { results: comparisons, ... }` to:
+
+```ts
+  return {
+    results: comparisons.map(({ brandItem, ...c }) => {
+      // Only an approved hub is a destination; otherwise show the pair.
+      const hub = brandItem?.status === "APPROVED" ? brandItem : null;
+      return {
+        ...c,
+        genericPrice: c.genericPrice != null ? Number(c.genericPrice) : null,
+        nameBrandPrice: c.nameBrandPrice != null ? Number(c.nameBrandPrice) : null,
+        brandItemSlug: hub?.slug ?? null,
+        brandItemName: hub?.name ?? null,
+        brandItemBrand: hub?.brand ?? null,
+      };
+    }),
+    total,
+    page,
+    totalPages: Math.ceil(total / limit),
+  };
+```
+
+- [ ] **Step 4: Edit `src/app/search/page.tsx`**
+
+(a) Add imports:
+
+```tsx
+import { BrandItemCard } from "@/components/hub/BrandItemCard";
+import { collapseToHubs } from "@/lib/hub";
+```
+
+(b) After the `try { ... } catch { /* DB not available */ }` block, add:
+
+```tsx
+  // Search ranks individual pairs; a shopper wants one card per brand item.
+  const entries = collapseToHubs(
+    results.map((r) => ({
+      ...r,
+      genericPrice: r.genericPrice != null ? Number(r.genericPrice) : null,
+      nameBrandPrice: r.nameBrandPrice != null ? Number(r.nameBrandPrice) : null,
+    }))
+  );
+```
+
+(c) Replace the `{results.map((comparison) => ( <ProductCard ... /> ))}` block inside the results grid with:
+
+```tsx
+          {entries.map((entry) =>
+            entry.kind === "hub" ? (
+              <BrandItemCard
+                key={`hub-${entry.slug}`}
+                slug={entry.slug}
+                name={entry.name}
+                brand={entry.brand}
+                categoryIcon={entry.categoryIcon}
+                alternativeCount={entry.alternativeCount}
+                bestSavings={entry.bestSavings}
+              />
+            ) : (
+              <ProductCard
+                key={entry.row.id}
+                slug={entry.row.slug}
+                genericProductName={entry.row.genericProductName}
+                genericBrand={entry.row.genericBrand}
+                genericStore={entry.row.genericStore}
+                genericPrice={entry.row.genericPrice}
+                nameBrandProductName={entry.row.nameBrandProductName}
+                nameBrand={entry.row.nameBrand}
+                nameBrandPrice={entry.row.nameBrandPrice}
+                verdict={entry.row.verdict}
+                totalVotes={entry.row.totalVotes}
+                category={
+                  entry.row.category
+                    ? { name: entry.row.category.name, icon: entry.row.category.icon }
+                    : undefined
+                }
+              />
+            )
+          )}
+```
+
+(d) In the no-results suggestions, change `&ldquo;ibuprofen&rdquo;, &ldquo;ketchup&rdquo;` to `&ldquo;ketchup&rdquo;, &ldquo;coffee&rdquo;` and `&ldquo;Tylenol&rdquo;, &ldquo;Heinz&rdquo;` to `&ldquo;Heinz&rdquo;, &ldquo;Starbucks&rdquo;`. Change the link text `Be the first to add this comparison` to `Be the first to add this item`.
+
+- [ ] **Step 5: Run the tests**
+
+Run: `npx vitest run src/lib/__tests__/search.test.ts src/app/search` → PASS. Run: `npx tsc --noEmit` → no output.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add src/lib/search.ts src/lib/__tests__/search.test.ts src/app/search
+git commit -m "feat(search): collapse store brands of one item into a hub card"
+```
+
+---
+
+### Task 21: Sitemap — hubs and voted pairs
+
+**Files:**
+- Rewrite: `src/app/sitemap.ts`
+- Modify: `src/app/__tests__/sitemap.test.ts`
+
+- [ ] **Step 1: Update the tests**
+
+In `src/app/__tests__/sitemap.test.ts`:
+
+- In `beforeEach`, add: `prismaMock.brandItem.findMany.mockResolvedValue([] as never);`
+- Replace the test `"submits only comparisons with a sourced equivalence basis"` with:
+
+```ts
+  // A page with neither a sourced answer nor five real ratings has nothing to
+  // offer a searcher; it stays out so crawl budget goes to pages that do.
+  it("submits comparisons with a sourced basis or five real votes", async () => {
+    await sitemap();
+
+    expect(prismaMock.productComparison.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          status: "APPROVED",
+          OR: [{ equivalenceBasis: { not: "UNVERIFIED" } }, { totalVotes: { gte: 5 } }],
+        },
+      })
+    );
+  });
+
+  it("submits approved hubs that list at least one store brand", async () => {
+    prismaMock.brandItem.findMany.mockResolvedValue([
+      { slug: "general-mills-cheerios", updatedAt: new Date("2026-10-01") },
+    ] as never);
+
+    const routes = await sitemap();
+
+    expect(prismaMock.brandItem.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { status: "APPROVED", alternatives: { some: { status: "APPROVED" } } },
+      })
+    );
+    expect(routes.map((r) => r.url)).toContain("https://genericornot.com/item/general-mills-cheerios");
+  });
+```
+
+- [ ] **Step 2: Run to see failures**
+
+Run: `npx vitest run src/app/__tests__/sitemap.test.ts` → FAIL.
+
+- [ ] **Step 3: Replace `src/app/sitemap.ts`**
+
+```ts
+import { MetadataRoute } from "next";
+import { prisma } from "@/lib/db";
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const BASE_URL = "https://genericornot.com";
+
+  const staticRoutes: MetadataRoute.Sitemap = [
+    { url: BASE_URL, lastModified: new Date(), changeFrequency: "daily", priority: 1 },
+    { url: `${BASE_URL}/search`, lastModified: new Date(), changeFrequency: "daily", priority: 0.5 },
+  ];
+
+  try {
+    const [comparisons, categories, hubs] = await Promise.all([
+      // Only pages that answer something: a sourced basis, or five real
+      // ratings. totalVotes is a stored counter, which CLAUDE.md allows for
+      // filtering; the vote route keeps it in step with Vote rows.
+      prisma.productComparison.findMany({
+        where: {
+          status: "APPROVED",
+          OR: [{ equivalenceBasis: { not: "UNVERIFIED" } }, { totalVotes: { gte: 5 } }],
+        },
+        select: { slug: true, updatedAt: true },
+        orderBy: { updatedAt: "desc" },
+      }),
+      prisma.category.findMany({
+        where: { comparisons: { some: { status: "APPROVED" } } },
+        select: { slug: true },
+      }),
+      // A hub with at least one store brand already carries prices and stores.
+      prisma.brandItem.findMany({
+        where: { status: "APPROVED", alternatives: { some: { status: "APPROVED" } } },
+        select: { slug: true, updatedAt: true },
+        orderBy: { updatedAt: "desc" },
+      }),
+    ]);
+
+    const hubRoutes: MetadataRoute.Sitemap = hubs.map((h) => ({
+      url: `${BASE_URL}/item/${h.slug}`,
+      lastModified: h.updatedAt,
+      changeFrequency: "weekly" as const,
+      priority: 0.9,
+    }));
+
+    const comparisonRoutes: MetadataRoute.Sitemap = comparisons.map((c) => ({
+      url: `${BASE_URL}/compare/${c.slug}`,
+      lastModified: c.updatedAt,
+      changeFrequency: "weekly" as const,
+      priority: 0.8,
+    }));
+
+    const categoryRoutes: MetadataRoute.Sitemap = categories.map((cat) => ({
+      url: `${BASE_URL}/categories/${cat.slug}`,
+      lastModified: new Date(),
+      changeFrequency: "weekly" as const,
+      priority: 0.7,
+    }));
+
+    return [...staticRoutes, ...hubRoutes, ...comparisonRoutes, ...categoryRoutes];
+  } catch {
+    // Return static routes only when DB is unavailable
+    return staticRoutes;
+  }
+}
+```
+
+- [ ] **Step 4: Run the tests**
+
+Run: `npx vitest run src/app/__tests__/sitemap.test.ts` → PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/app/sitemap.ts src/app/__tests__/sitemap.test.ts
+git commit -m "feat(seo): sitemap lists brand item hubs and pairs with five real votes"
+```
+
+---
+
+### Task 22: Navbar — "Add an item" and "Pharmacy"
+
+**Files:**
+- Modify: `src/components/layout/Navbar.tsx`, `src/components/layout/__tests__/Navbar.test.tsx`
+
+- [ ] **Step 1: Update the test**
+
+In `src/components/layout/__tests__/Navbar.test.tsx`, replace the `it.each([...])` rows with:
+
+```ts
+  it.each([
+    ["Categories", "/categories"],
+    ["Top Rated", "/top-rated"],
+    ["New", "/new"],
+    ["Pharmacy", "/categories/health-otc"],
+    ["About", "/about"],
+    ["Add an item", "/submit"],
+  ])("links %s to %s", (label, href) => {
+```
+
+Run: `npx vitest run src/components/layout/__tests__/Navbar.test.tsx` → FAIL.
+
+- [ ] **Step 2: Edit `src/components/layout/Navbar.tsx`**
+
+Replace the `NAV_LINKS` array with:
+
+```ts
+const NAV_LINKS = [
+  { label: "Categories", href: "/categories" },
+  { label: "Top Rated", href: "/top-rated" },
+  { label: "New", href: "/new" },
+  { label: "Pharmacy", href: "/categories/health-otc" },
+  { label: "About", href: "/about" },
+  { label: "Add an item", href: "/submit" },
+];
+```
+
+- [ ] **Step 3: Run the tests**
+
+Run: `npx vitest run src/components/layout` → PASS.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add src/components/layout/Navbar.tsx src/components/layout/__tests__/Navbar.test.tsx
+git commit -m "feat(nav): 'Add an item' and a Pharmacy link"
+```
+
+---
+
+### Task 23: Brand items API
+
+**Files:**
+- Create: `src/app/api/brand-items/route.ts`
+- Test: `src/app/api/brand-items/__tests__/route.test.ts`
+
+- [ ] **Step 1: Write the failing tests**
+
+```ts
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { prismaMock } from "@/test/mock-prisma";
+import { makeBrandItem, makeSession } from "@/test/fixtures";
+
+vi.mock("next-auth", () => ({ getServerSession: vi.fn() }));
+vi.mock("@/lib/auth", () => ({ authOptions: {} }));
+vi.mock("@/lib/rate-limit", () => ({
+  submissionLimiter: { check: vi.fn(() => ({ success: true, remaining: 4, resetAt: new Date() })) },
+}));
+
+import { getServerSession } from "next-auth";
+const mockSession = vi.mocked(getServerSession);
+
+import { GET, POST } from "../route";
+
+const get = (qs: string) => new NextRequest(`http://localhost/api/brand-items?${qs}`);
+const post = (body: unknown) =>
+  new NextRequest("http://localhost/api/brand-items", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+const valid = { name: "General Mills Cheerios", brand: "General Mills", size: "18 oz", categoryId: "cat-1" };
+
+describe("GET /api/brand-items", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("returns nothing for a query under two characters, without querying", async () => {
+    mockSession.mockResolvedValue(null);
+    const body = await (await GET(get("q=c"))).json();
+    expect(body).toEqual({ brandItems: [] });
+    expect(prismaMock.brandItem.findMany).not.toHaveBeenCalled();
+  });
+
+  it("searches approved items for a signed-out reader", async () => {
+    mockSession.mockResolvedValue(null);
+    prismaMock.brandItem.findMany.mockResolvedValue([makeBrandItem()] as never);
+
+    const body = await (await GET(get("q=cheer"))).json();
+
+    expect(body.brandItems).toHaveLength(1);
+    const args = prismaMock.brandItem.findMany.mock.calls[0][0];
+    expect(JSON.stringify(args?.where)).toContain('"status":"APPROVED"');
+    expect(JSON.stringify(args?.where)).not.toContain("PENDING");
+  });
+
+  it("also finds the signed-in user's own pending items", async () => {
+    mockSession.mockResolvedValue(makeSession() as never);
+    prismaMock.brandItem.findMany.mockResolvedValue([] as never);
+
+    await GET(get("q=cheer"));
+
+    const where = JSON.stringify(prismaMock.brandItem.findMany.mock.calls[0][0]?.where);
+    expect(where).toContain('"submittedById":"user-1"');
+  });
+
+  it("fetches one item by slug, or 404", async () => {
+    mockSession.mockResolvedValue(null);
+    prismaMock.brandItem.findFirst.mockResolvedValueOnce(makeBrandItem() as never);
+    expect((await GET(get("slug=general-mills-cheerios"))).status).toBe(200);
+
+    prismaMock.brandItem.findFirst.mockResolvedValueOnce(null);
+    expect((await GET(get("slug=nope"))).status).toBe(404);
+  });
+});
+
+describe("POST /api/brand-items", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prismaMock.category.findUnique.mockResolvedValue({ slug: "grocery" } as never);
+    prismaMock.brandItem.findMany.mockResolvedValue([] as never);
+    prismaMock.brandItem.findFirst.mockResolvedValue(null);
+  });
+
+  it("requires sign-in", async () => {
+    mockSession.mockResolvedValue(null);
+    expect((await POST(post(valid))).status).toBe(401);
+  });
+
+  it("validates required fields", async () => {
+    mockSession.mockResolvedValue(makeSession() as never);
+    const res = await POST(post({ brand: "General Mills" }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).errors).toHaveProperty("name");
+  });
+
+  it("refuses the pharma category", async () => {
+    mockSession.mockResolvedValue(makeSession() as never);
+    prismaMock.category.findUnique.mockResolvedValue({ slug: "health-otc" } as never);
+    const res = await POST(post(valid));
+    expect(res.status).toBe(400);
+    expect(prismaMock.brandItem.create).not.toHaveBeenCalled();
+  });
+
+  it("returns the existing item instead of creating a duplicate", async () => {
+    mockSession.mockResolvedValue(makeSession() as never);
+    prismaMock.brandItem.findMany.mockResolvedValue([makeBrandItem()] as never);
+
+    const res = await POST(post({ ...valid, name: "cheerios" }));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ duplicate: true, brandItem: { slug: "general-mills-cheerios" } });
+    expect(prismaMock.brandItem.create).not.toHaveBeenCalled();
+  });
+
+  it("creates a pending item with the brand stripped from the name", async () => {
+    mockSession.mockResolvedValue(makeSession() as never);
+    prismaMock.brandItem.create.mockResolvedValue(makeBrandItem({ status: "PENDING" }) as never);
+
+    const res = await POST(post(valid));
+
+    expect(res.status).toBe(201);
+    expect(prismaMock.brandItem.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          name: "Cheerios",
+          brand: "General Mills",
+          size: "18 oz",
+          slug: "general-mills-cheerios",
+          status: "PENDING",
+          submittedById: "user-1",
+        }),
+      })
+    );
+  });
+
+  it("approves an admin's item immediately", async () => {
+    mockSession.mockResolvedValue(makeSession({ role: "ADMIN" }) as never);
+    prismaMock.brandItem.create.mockResolvedValue(makeBrandItem() as never);
+
+    await POST(post(valid));
+
+    expect(prismaMock.brandItem.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "APPROVED" }) })
+    );
+  });
+});
+```
+
+- [ ] **Step 2: Run to see it fail**
+
+Run: `npx vitest run src/app/api/brand-items` → FAIL (route missing).
+
+- [ ] **Step 3: Create `src/app/api/brand-items/route.ts`**
+
+```ts
+import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { prisma } from "@/lib/db";
+import { authOptions } from "@/lib/auth";
+import { submissionLimiter } from "@/lib/rate-limit";
+import { generateUniqueBrandItemSlug } from "@/lib/slug";
+import { brandItemKey, stripBrandPrefix } from "@/lib/brand-items";
+import { PHARMA_CATEGORY_SLUGS } from "@/lib/integrity";
+
+const MAX_LEN = 120;
+
+const SELECT = {
+  id: true,
+  slug: true,
+  name: true,
+  brand: true,
+  size: true,
+  categoryId: true,
+  status: true,
+} as const;
+
+/** Approved items, plus the reader's own items still awaiting review. */
+function visibleTo(userId: string | undefined) {
+  return userId
+    ? {
+        OR: [
+          { status: "APPROVED" as const },
+          { status: "PENDING" as const, submittedById: userId },
+        ],
+      }
+    : { status: "APPROVED" as const };
+}
+
+export async function GET(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+  const userId = session?.user?.id;
+  const { searchParams } = req.nextUrl;
+
+  const slug = searchParams.get("slug");
+  if (slug) {
+    const brandItem = await prisma.brandItem.findFirst({
+      where: { slug, ...visibleTo(userId) },
+      select: SELECT,
+    });
+    if (!brandItem) {
+      return NextResponse.json({ error: "Brand item not found" }, { status: 404 });
+    }
+    return NextResponse.json({ brandItem });
+  }
+
+  const q = (searchParams.get("q") ?? "").trim();
+  if (q.length < 2) {
+    return NextResponse.json({ brandItems: [] });
+  }
+
+  const brandItems = await prisma.brandItem.findMany({
+    where: {
+      AND: [
+        visibleTo(userId),
+        {
+          OR: [
+            { name: { contains: q, mode: "insensitive" } },
+            { brand: { contains: q, mode: "insensitive" } },
+          ],
+        },
+      ],
+    },
+    select: SELECT,
+    orderBy: { name: "asc" },
+    take: 10,
+  });
+
+  return NextResponse.json({ brandItems });
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+export async function POST(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const rateLimit = submissionLimiter.check(session.user.id);
+  if (!rateLimit.success) {
+    return NextResponse.json({ error: "Too many requests, please try again later" }, { status: 429 });
+  }
+
+  let data: Record<string, unknown>;
+  try {
+    data = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  const name = text(data.name);
+  const brand = text(data.brand);
+  const categoryId = text(data.categoryId);
+  const size = text(data.size) || null;
+
+  const errors: Record<string, string> = {};
+  if (!name) errors.name = "Product name is required";
+  if (!brand) errors.brand = "Brand is required";
+  if (!categoryId) errors.categoryId = "Category is required";
+  for (const [field, value] of Object.entries({ name, brand, size: size ?? "" })) {
+    if (value.length > MAX_LEN) errors[field] = `Keep this under ${MAX_LEN} characters`;
+  }
+  if (Object.keys(errors).length > 0) {
+    return NextResponse.json({ errors }, { status: 400 });
+  }
+
+  const category = await prisma.category.findUnique({
+    where: { id: categoryId },
+    select: { slug: true },
+  });
+  if (!category) {
+    return NextResponse.json({ errors: { categoryId: "Unknown category" } }, { status: 400 });
+  }
+  if ((PHARMA_CATEGORY_SLUGS as readonly string[]).includes(category.slug)) {
+    return NextResponse.json(
+      { errors: { categoryId: "Medicines come from FDA data, not from brand items" } },
+      { status: 400 }
+    );
+  }
+
+  // Same normalised key as the backfill, so "Cheerios" and "General Mills
+  // Cheerios" by General Mills are recognised as one item.
+  const cleanName = stripBrandPrefix(brand, name);
+  const key = brandItemKey(brand, cleanName);
+  const sameBrand = await prisma.brandItem.findMany({
+    where: { brand: { equals: brand, mode: "insensitive" }, status: { not: "REJECTED" } },
+    select: SELECT,
+  });
+  const duplicate = sameBrand.find((b) => brandItemKey(b.brand, b.name) === key);
+  if (duplicate) {
+    return NextResponse.json({ brandItem: duplicate, duplicate: true });
+  }
+
+  // The admin's own additions go live straight away — the fast path for
+  // tracking new items. Everyone else's wait in the approval queue.
+  const isAdmin = session.user.role === "ADMIN";
+  const brandItem = await prisma.brandItem.create({
+    data: {
+      slug: await generateUniqueBrandItemSlug(brand, cleanName),
+      name: cleanName,
+      brand,
+      size,
+      categoryId,
+      status: isAdmin ? "APPROVED" : "PENDING",
+      submittedById: session.user.id,
+    },
+    select: SELECT,
+  });
+
+  return NextResponse.json({ brandItem }, { status: 201 });
+}
+```
+
+- [ ] **Step 4: Run the tests**
+
+Run: `npx vitest run src/app/api/brand-items` → PASS. Run: `npx tsc --noEmit` → no output.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/app/api/brand-items
+git commit -m "feat(api): search, fetch, and create brand items with duplicate detection"
+```
+
+---
+
+### Task 24: Comparisons API — add a store brand to a hub
+
+**Files:**
+- Modify: `src/app/api/comparisons/route.ts`
+- Modify: `src/app/api/comparisons/__tests__/create.test.ts`
+
+The existing pair-only path (no `brandItemId`) keeps working unchanged, so the existing tests still pass.
+
+- [ ] **Step 1: Write the failing tests**
+
+In `src/app/api/comparisons/__tests__/create.test.ts`:
+
+- Add after the `@/lib/rate-limit` mock:
+
+```ts
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+import { revalidatePath } from "next/cache";
+```
+
+- Change the fixtures import to `import { makeBrandItem, makeComparison } from "@/test/fixtures";`
+- Append at the end of the file:
+
+```ts
+describe("POST /api/comparisons with a brand item", () => {
+  const user = { user: { id: "user-1", name: "T", email: "t@t.com", role: "USER", username: "t" }, expires: "2099-01-01" };
+  const admin = { ...user, user: { ...user.user, role: "ADMIN" } };
+  const body = {
+    brandItemId: "bi-1",
+    genericProductName: "Great Value Toasted Oats",
+    genericBrand: "Great Value",
+    genericStore: "Walmart",
+    genericPrice: 2.5,
+    // Ignored: the brand item decides these.
+    nameBrand: "Wrong",
+    nameBrandProductName: "Wrong",
+    categoryId: "wrong",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prismaMock.productComparison.findFirst.mockResolvedValue(null);
+    prismaMock.productComparison.create.mockResolvedValue(makeComparison({ id: "c-new" }) as never);
+  });
+
+  it("takes the name-brand fields from the brand item", async () => {
+    mockGetServerSession.mockResolvedValue(user);
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem() as never);
+
+    const res = await POST(makePostRequest(body));
+
+    expect(res.status).toBe(201);
+    expect(prismaMock.productComparison.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          brandItemId: "bi-1",
+          nameBrand: "General Mills",
+          nameBrandProductName: "General Mills Cheerios",
+          categoryId: "cat-1",
+          status: "PENDING",
+        }),
+      })
+    );
+  });
+
+  it("does not need name-brand fields when a brand item is given", async () => {
+    mockGetServerSession.mockResolvedValue(user);
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem() as never);
+    const minimal = {
+      brandItemId: body.brandItemId,
+      genericProductName: body.genericProductName,
+      genericBrand: body.genericBrand,
+      genericStore: body.genericStore,
+    };
+
+    expect((await POST(makePostRequest(minimal))).status).toBe(201);
+  });
+
+  it("hides someone else's pending brand item", async () => {
+    mockGetServerSession.mockResolvedValue(user);
+    prismaMock.brandItem.findUnique.mockResolvedValue(
+      makeBrandItem({ status: "PENDING", submittedById: "someone-else" }) as never
+    );
+
+    expect((await POST(makePostRequest(body))).status).toBe(404);
+  });
+
+  it("publishes an admin's store brand, approves its pending hub, and refreshes the hub", async () => {
+    mockGetServerSession.mockResolvedValue(admin);
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem({ status: "PENDING" }) as never);
+
+    await POST(makePostRequest(body));
+
+    expect(prismaMock.productComparison.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "APPROVED" }) })
+    );
+    expect(prismaMock.brandItem.update).toHaveBeenCalledWith({
+      where: { id: "bi-1" },
+      data: { status: "APPROVED" },
+    });
+    expect(vi.mocked(revalidatePath)).toHaveBeenCalledWith("/item/general-mills-cheerios");
+  });
+
+  it("keeps the submitter's note as community evidence", async () => {
+    mockGetServerSession.mockResolvedValue(user);
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem() as never);
+
+    await POST(makePostRequest({ ...body, note: "  Tastes identical.  " }));
+
+    expect(prismaMock.evidence.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        comparisonId: "c-new",
+        userId: "user-1",
+        type: "OTHER",
+        content: "Tastes identical.",
+        confidence: "COMMUNITY",
+      }),
+    });
+  });
+});
+```
+
+- [ ] **Step 2: Run to see failures**
+
+Run: `npx vitest run src/app/api/comparisons/__tests__/create.test.ts` → FAIL on the new block.
+
+- [ ] **Step 3: Edit `src/app/api/comparisons/route.ts`**
+
+(a) Change the imports to add:
+
+```ts
+import { revalidatePath } from "next/cache";
+import { brandedName } from "@/lib/seo";
+```
+
+(b) Replace the `REQUIRED_FIELDS` constant (and everything after it — the whole `POST`) with:
+
+```ts
+const GENERIC_FIELDS = ["genericProductName", "genericBrand", "genericStore"] as const;
+const NAME_BRAND_FIELDS = ["nameBrandProductName", "nameBrand", "categoryId"] as const;
+const MAX_NOTE = 2000;
+
+const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+
+export async function POST(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const rateLimit = submissionLimiter.check(session.user.id);
+  if (!rateLimit.success) {
+    return NextResponse.json(
+      { error: "Too many requests, please try again later" },
+      { status: 429 }
+    );
+  }
+
+  let data: Record<string, unknown>;
+  try {
+    data = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  const brandItemId = text(data.brandItemId) || null;
+  const isAdmin = session.user.role === "ADMIN";
+
+  // With a brand item, the name-brand side comes from it, not the client.
+  const required = brandItemId ? GENERIC_FIELDS : [...GENERIC_FIELDS, ...NAME_BRAND_FIELDS];
+  const errors: Record<string, string> = {};
+  for (const field of required) {
+    if (!text(data[field])) {
+      errors[field] = `${field} is required`;
+    }
+  }
+
+  if (Object.keys(errors).length > 0) {
+    return NextResponse.json({ errors }, { status: 400 });
+  }
+
+  let nameBrand = text(data.nameBrand);
+  let nameBrandProductName = text(data.nameBrandProductName);
+  let categoryId = text(data.categoryId);
+  let hub: { id: string; slug: string; status: string } | null = null;
+
+  if (brandItemId) {
+    const brandItem = await prisma.brandItem.findUnique({ where: { id: brandItemId } });
+    const visible =
+      brandItem !== null &&
+      brandItem.status !== "REJECTED" &&
+      (brandItem.status === "APPROVED" || isAdmin || brandItem.submittedById === session.user.id);
+    if (!brandItem || !visible) {
+      return NextResponse.json({ error: "Brand item not found" }, { status: 404 });
+    }
+    hub = brandItem;
+    nameBrand = brandItem.brand;
+    nameBrandProductName = brandedName(brandItem.brand, brandItem.name);
+    categoryId = brandItem.categoryId;
+  }
+
+  const genericProductName = text(data.genericProductName);
+  const slug = await generateUniqueSlug(genericProductName, nameBrandProductName);
+
+  const comparison = await prisma.productComparison.create({
+    data: {
+      slug,
+      genericProductName,
+      genericBrand: text(data.genericBrand),
+      genericStore: text(data.genericStore),
+      genericPrice: typeof data.genericPrice === "number" ? data.genericPrice : null,
+      genericImageUrl: typeof data.genericImageUrl === "string" ? data.genericImageUrl : null,
+      nameBrandProductName,
+      nameBrand,
+      nameBrandPrice: typeof data.nameBrandPrice === "number" ? data.nameBrandPrice : null,
+      nameBrandImageUrl: typeof data.nameBrandImageUrl === "string" ? data.nameBrandImageUrl : null,
+      categoryId,
+      brandItemId: hub?.id ?? null,
+      // The admin's own additions go live straight away.
+      status: isAdmin ? "APPROVED" : "PENDING",
+      verdict: "PENDING",
+      confidenceScore: 0,
+      totalVotes: 0,
+      submittedById: session.user.id,
+    },
+  });
+
+  const note = text(data.note).slice(0, MAX_NOTE);
+  if (note) {
+    await prisma.evidence.create({
+      data: {
+        comparisonId: comparison.id,
+        userId: session.user.id,
+        type: "OTHER",
+        title: "Submitter's note",
+        content: note,
+        confidence: "COMMUNITY",
+      },
+    });
+  }
+
+  if (isAdmin && hub) {
+    if (hub.status === "PENDING") {
+      await prisma.brandItem.update({ where: { id: hub.id }, data: { status: "APPROVED" } });
+    }
+    revalidatePath(`/item/${hub.slug}`);
+  }
+
+  return NextResponse.json({ comparison }, { status: 201 });
+}
+```
+
+- [ ] **Step 4: Run the tests**
+
+Run: `npx vitest run src/app/api/comparisons` → PASS (old and new). Run: `npx tsc --noEmit` → no output.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/app/api/comparisons/route.ts src/app/api/comparisons/__tests__/create.test.ts
+git commit -m "feat(api): add store brands to a hub; admin additions go live; keep notes"
+```
+
+---
+
+### Task 25: Two-step "Add an item" form
+
+**Files:**
+- Rewrite: `src/app/submit/page.tsx`
+- Create: `src/app/submit/submit-form.tsx`
+- Delete: `src/app/submit/__tests__/page.test.tsx`
+- Test: `src/app/submit/__tests__/submit-form.test.tsx`
+
+- [ ] **Step 1: Write the failing tests**
+
+Delete the old page test: `git rm src/app/submit/__tests__/page.test.tsx`
+
+Create `src/app/submit/__tests__/submit-form.test.tsx`:
+
+```tsx
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+vi.mock("next-auth/react", () => ({ useSession: vi.fn() }));
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...props }: { href: string; children: React.ReactNode; [key: string]: unknown }) => (
+    <a href={href} {...props}>{children}</a>
+  ),
+}));
+
+import { useSession } from "next-auth/react";
+import { SubmitForm } from "../submit-form";
+
+const mockUseSession = vi.mocked(useSession);
+
+const HEINZ = {
+  id: "bi-1",
+  slug: "heinz-tomato-ketchup",
+  name: "Tomato Ketchup",
+  brand: "Heinz",
+  size: null,
+  categoryId: "cat-1",
+  status: "APPROVED",
+};
+
+const json = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
+
+function mockApi(comparisonStatus = "PENDING") {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.startsWith("/api/categories")) {
+      return json({ categories: [{ id: "cat-1", name: "Grocery", icon: "🛒", slug: "grocery" }] });
+    }
+    if (url.startsWith("/api/brand-items?slug=")) return json({ brandItem: HEINZ });
+    if (url.startsWith("/api/brand-items?q=")) return json({ brandItems: [] });
+    if (url === "/api/brand-items" && init?.method === "POST") return json({ brandItem: HEINZ }, 201);
+    if (url === "/api/comparisons") return json({ comparison: { id: "c1", status: comparisonStatus } }, 201);
+    return json({}, 404);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+const signedIn = () =>
+  mockUseSession.mockReturnValue({
+    data: { user: { id: "u1", role: "USER", username: "u" }, expires: "2099-01-01" },
+    status: "authenticated",
+    update: vi.fn(),
+  } as never);
+
+function fillStoreBrand() {
+  fireEvent.change(screen.getByLabelText("Store brand"), { target: { value: "Great Value" } });
+  fireEvent.change(screen.getByLabelText("Store-brand product name"), {
+    target: { value: "Great Value Tomato Ketchup" },
+  });
+  fireEvent.change(screen.getByLabelText("Store"), { target: { value: "Walmart" } });
+  fireEvent.change(screen.getByLabelText("Store-brand price (optional)"), { target: { value: "1.98" } });
+}
+
+describe("SubmitForm", () => {
+  beforeEach(() => vi.resetAllMocks());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends a signed-out visitor to sign in and back here", () => {
+    mockUseSession.mockReturnValue({ data: null, status: "unauthenticated", update: vi.fn() });
+    mockApi();
+    render(<SubmitForm initialBrandItemSlug="heinz-tomato-ketchup" />);
+
+    expect(screen.getByRole("link", { name: /sign in/i })).toHaveAttribute(
+      "href",
+      `/auth/signin?callbackUrl=${encodeURIComponent("/submit?brandItem=heinz-tomato-ketchup")}`
+    );
+  });
+
+  it("starts at the store-brand step when opened from a hub", async () => {
+    signedIn();
+    mockApi();
+    render(<SubmitForm initialBrandItemSlug="heinz-tomato-ketchup" />);
+
+    expect(await screen.findByText("Heinz Tomato Ketchup")).toBeInTheDocument();
+    expect(screen.getByLabelText("Store brand")).toBeInTheDocument();
+  });
+
+  it("creates a new brand item, then adds a store brand to it", async () => {
+    signedIn();
+    const fetchMock = mockApi();
+    render(<SubmitForm initialBrandItemSlug={null} />);
+
+    fireEvent.change(screen.getByLabelText("Name-brand product"), { target: { value: "Heinz Ketchup" } });
+    fireEvent.click(screen.getByRole("button", { name: /can't find it/i }));
+    fireEvent.change(screen.getByLabelText("Brand"), { target: { value: "Heinz" } });
+    await screen.findByRole("option", { name: /grocery/i });
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "cat-1" } });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+
+    await screen.findByLabelText("Store brand");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/brand-items",
+      expect.objectContaining({ method: "POST" })
+    );
+
+    fillStoreBrand();
+    fireEvent.click(screen.getByRole("button", { name: /^submit$/i }));
+
+    expect(await screen.findByText(/submitted for review/i)).toBeInTheDocument();
+    const call = fetchMock.mock.calls.find(([url]) => url === "/api/comparisons");
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({
+      brandItemId: "bi-1",
+      genericBrand: "Great Value",
+      genericStore: "Walmart",
+      genericPrice: 1.98,
+    });
+  });
+
+  it("says an admin's addition is live and links to it", async () => {
+    signedIn();
+    mockApi("APPROVED");
+    render(<SubmitForm initialBrandItemSlug="heinz-tomato-ketchup" />);
+
+    await screen.findByLabelText("Store brand");
+    fillStoreBrand();
+    fireEvent.click(screen.getByRole("button", { name: /^submit$/i }));
+
+    expect(await screen.findByText(/live now/i)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: /view it/i })).toHaveAttribute("href", "/item/heinz-tomato-ketchup")
+    );
+  });
+});
+```
+
+- [ ] **Step 2: Run to see it fail**
+
+Run: `npx vitest run src/app/submit` → FAIL (`../submit-form` missing).
+
+- [ ] **Step 3: Replace `src/app/submit/page.tsx`**
+
+```tsx
+import type { Metadata } from "next";
+import { SubmitForm } from "./submit-form";
+
+export const metadata: Metadata = { title: "Add an item — GenericOrNot" };
+
+interface PageProps {
+  searchParams: Promise<{ brandItem?: string | string[] }>;
+}
+
+// Server wrapper so the form can be prefilled from ?brandItem= without
+// useSearchParams, which would need a Suspense boundary.
+export default async function SubmitPage({ searchParams }: PageProps) {
+  const { brandItem } = await searchParams;
+  const slug = Array.isArray(brandItem) ? brandItem[0] : brandItem;
+  return <SubmitForm initialBrandItemSlug={slug ?? null} />;
+}
+```
+
+- [ ] **Step 4: Create `src/app/submit/submit-form.tsx`**
+
+```tsx
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { useSession } from "next-auth/react";
+import Link from "next/link";
+import { Button } from "@/components/ui/Button";
+import { brandedName } from "@/lib/seo";
+import { PHARMA_CATEGORY_SLUGS } from "@/lib/integrity";
+
+interface BrandItemOption {
+  id: string;
+  slug: string;
+  name: string;
+  brand: string;
+  size: string | null;
+  categoryId: string;
+  status: string;
+}
+
+interface Category {
+  id: string;
+  name: string;
+  icon: string;
+  slug: string;
+}
+
+const inputClasses =
+  "w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-gray-900 text-sm placeholder-gray-500 focus:outline-none focus:border-[#0d1b4a]/30 focus:ring-2 focus:ring-[#0d1b4a]/10 transition-all duration-200";
+const labelClasses = "block text-sm font-medium text-gray-700 mb-1";
+
+const EMPTY_ITEM = { name: "", brand: "", size: "", categoryId: "" };
+const EMPTY_VERSION = {
+  genericBrand: "",
+  genericProductName: "",
+  genericStore: "",
+  genericPrice: "",
+  nameBrandPrice: "",
+  note: "",
+};
+
+const price = (value: string) => (value.trim() ? Number.parseFloat(value) : null);
+
+function FieldError({ message }: { message?: string }) {
+  return message ? <p className="mt-1 text-xs text-red-600">{message}</p> : null;
+}
+
+export function SubmitForm({ initialBrandItemSlug }: { initialBrandItemSlug: string | null }) {
+  const { status } = useSession();
+  const signedIn = status === "authenticated";
+
+  const [item, setItem] = useState<BrandItemOption | null>(null);
+  const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState<BrandItemOption[]>([]);
+  const [creating, setCreating] = useState(false);
+  const [newItem, setNewItem] = useState(EMPTY_ITEM);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [version, setVersion] = useState(EMPTY_VERSION);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<{ live: boolean; hubSlug: string } | null>(null);
+
+  // Opened from a hub's "Add it" link: start at the store-brand step.
+  useEffect(() => {
+    if (!signedIn || !initialBrandItemSlug) return;
+    let cancelled = false;
+    fetch(`/api/brand-items?slug=${encodeURIComponent(initialBrandItemSlug)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { brandItem?: BrandItemOption } | null) => {
+        if (!cancelled && data?.brandItem) setItem(data.brandItem);
+      })
+      .catch(() => {
+        // Fall back to searching by hand.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn, initialBrandItemSlug]);
+
+  // Type-ahead over existing brand items.
+  useEffect(() => {
+    if (!signedIn || item || query.trim().length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      fetch(`/api/brand-items?q=${encodeURIComponent(query.trim())}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { brandItems?: BrandItemOption[] } | null) => {
+          if (!cancelled) setMatches(data?.brandItems ?? []);
+        })
+        .catch(() => {});
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [signedIn, item, query]);
+
+  // Categories are only needed when creating a new item. Pharma is excluded:
+  // medicines come from FDA data, not from brand items.
+  useEffect(() => {
+    if (!creating || categories.length > 0) return;
+    fetch("/api/categories")
+      .then((res) => res.json())
+      .then((data: { categories?: Category[] }) =>
+        setCategories(
+          (data.categories ?? []).filter(
+            (c) => !(PHARMA_CATEGORY_SLUGS as readonly string[]).includes(c.slug)
+          )
+        )
+      )
+      .catch(() => {});
+  }, [creating, categories.length]);
+
+  if (status === "loading") {
+    return (
+      <div className="mx-auto max-w-2xl px-4 md:px-6 py-20 text-center">
+        <p className="text-gray-500">Loading...</p>
+      </div>
+    );
+  }
+
+  if (!signedIn) {
+    const back = initialBrandItemSlug
+      ? `/submit?brandItem=${encodeURIComponent(initialBrandItemSlug)}`
+      : "/submit";
+    return (
+      <div className="mx-auto max-w-2xl px-4 md:px-6 py-20 text-center space-y-4">
+        <h1 className="text-2xl font-bold text-gray-900">Add an item</h1>
+        <p className="text-gray-500">
+          Sign in to add name-brand items and the store brands you&apos;ve tried.
+        </p>
+        <Link
+          href={`/auth/signin?callbackUrl=${encodeURIComponent(back)}`}
+          className="inline-flex rounded-xl bg-[#0d1b4a] px-6 py-3 text-base font-medium text-white"
+        >
+          Sign in to continue
+        </Link>
+      </div>
+    );
+  }
+
+  async function createItem(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErrors({});
+    try {
+      const res = await fetch("/api/brand-items", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newItem.name.trim(),
+          brand: newItem.brand.trim(),
+          size: newItem.size.trim() || null,
+          categoryId: newItem.categoryId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrors(data.errors ?? { form: data.error ?? "Could not create the item." });
+        return;
+      }
+      setItem(data.brandItem);
+      setCreating(false);
+    } catch {
+      setErrors({ form: "Network error. Please try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitVersion(e: FormEvent) {
+    e.preventDefault();
+    if (!item) return;
+    setBusy(true);
+    setErrors({});
+    try {
+      const res = await fetch("/api/comparisons", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          brandItemId: item.id,
+          genericBrand: version.genericBrand.trim(),
+          genericProductName: version.genericProductName.trim(),
+          genericStore: version.genericStore.trim(),
+          genericPrice: price(version.genericPrice),
+          nameBrandPrice: price(version.nameBrandPrice),
+          note: version.note.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrors(data.errors ?? { form: data.error ?? "Could not submit. Please try again." });
+        return;
+      }
+      setDone({ live: data.comparison?.status === "APPROVED", hubSlug: item.slug });
+    } catch {
+      setErrors({ form: "Network error. Please try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 md:px-6 py-20 text-center space-y-4">
+        <div className="text-4xl text-emerald-600" aria-hidden="true">
+          &#10003;
+        </div>
+        {done.live ? (
+          <>
+            <h1 className="text-2xl font-bold text-gray-900">Added — it&apos;s live now</h1>
+            <Link href={`/item/${done.hubSlug}`} className="font-medium text-[#0d1b4a] hover:underline">
+              View it &rarr;
+            </Link>
+          </>
+        ) : (
+          <>
+            <h1 className="text-2xl font-bold text-gray-900">Submitted for review</h1>
+            <p className="text-gray-500">It will appear once an admin approves it. Thank you!</p>
+          </>
+        )}
+        <div>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setVersion(EMPTY_VERSION);
+              setDone(null);
+            }}
+          >
+            Add another store brand
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-2xl px-4 md:px-6 py-12 space-y-8">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Add an item</h1>
+        <p className="mt-1 text-sm text-gray-500">
+          Start with the name-brand product, then add the store brand you&apos;ve tried.
+        </p>
+      </div>
+
+      {errors.form && (
+        <div className="rounded-xl bg-red-50 p-4 text-sm text-red-600" role="alert">
+          {errors.form}
+        </div>
+      )}
+
+      {!item && !creating && (
+        <section className="glass rounded-2xl p-6 space-y-4">
+          <div>
+            <label htmlFor="brand-search" className={labelClasses}>
+              Name-brand product
+            </label>
+            <input
+              id="brand-search"
+              className={inputClasses}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="e.g. Cheerios, Heinz Ketchup"
+              autoComplete="off"
+            />
+          </div>
+          {query.trim().length >= 2 && matches.length > 0 && (
+            <ul className="space-y-2">
+              {matches.map((m) => (
+                <li key={m.id}>
+                  <button
+                    type="button"
+                    onClick={() => setItem(m)}
+                    className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-left text-sm text-gray-700 hover:border-gray-300"
+                  >
+                    {brandedName(m.brand, m.name)}
+                    {m.size ? ` · ${m.size}` : ""}
+                    {m.status === "PENDING" ? " (awaiting review)" : ""}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setCreating(true);
+              setNewItem({ ...EMPTY_ITEM, name: query.trim() });
+            }}
+            className="text-sm font-medium text-[#0d1b4a] hover:underline"
+          >
+            Can&apos;t find it? Add a new name-brand item
+          </button>
+        </section>
+      )}
+
+      {!item && creating && (
+        <form onSubmit={createItem} className="glass rounded-2xl p-6 space-y-4" aria-label="New name-brand item">
+          <div>
+            <label htmlFor="new-brand" className={labelClasses}>
+              Brand
+            </label>
+            <input
+              id="new-brand"
+              className={inputClasses}
+              value={newItem.brand}
+              onChange={(e) => setNewItem({ ...newItem, brand: e.target.value })}
+              placeholder="e.g. General Mills"
+            />
+            <FieldError message={errors.brand} />
+          </div>
+          <div>
+            <label htmlFor="new-name" className={labelClasses}>
+              Product name
+            </label>
+            <input
+              id="new-name"
+              className={inputClasses}
+              value={newItem.name}
+              onChange={(e) => setNewItem({ ...newItem, name: e.target.value })}
+              placeholder="e.g. Cheerios"
+            />
+            <FieldError message={errors.name} />
+          </div>
+          <div>
+            <label htmlFor="new-size" className={labelClasses}>
+              Size (optional)
+            </label>
+            <input
+              id="new-size"
+              className={inputClasses}
+              value={newItem.size}
+              onChange={(e) => setNewItem({ ...newItem, size: e.target.value })}
+              placeholder="e.g. 18 oz"
+            />
+            <FieldError message={errors.size} />
+          </div>
+          <div>
+            <label htmlFor="new-category" className={labelClasses}>
+              Category
+            </label>
+            <select
+              id="new-category"
+              className={inputClasses}
+              value={newItem.categoryId}
+              onChange={(e) => setNewItem({ ...newItem, categoryId: e.target.value })}
+            >
+              <option value="">Choose a category</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.icon} {c.name}
+                </option>
+              ))}
+            </select>
+            <FieldError message={errors.categoryId} />
+          </div>
+          <div className="flex gap-2">
+            <Button type="submit" loading={busy}>
+              Continue
+            </Button>
+            <Button variant="ghost" onClick={() => setCreating(false)}>
+              Back
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {item && (
+        <>
+          <div className="glass rounded-2xl p-4 flex items-center justify-between gap-3">
+            <p className="text-sm text-gray-700">
+              For: <strong className="text-gray-900">{brandedName(item.brand, item.name)}</strong>
+              {item.size ? ` · ${item.size}` : ""}
+            </p>
+            <button
+              type="button"
+              onClick={() => setItem(null)}
+              className="text-sm font-medium text-[#0d1b4a] hover:underline"
+            >
+              Change
+            </button>
+          </div>
+
+          <form onSubmit={submitVersion} className="glass rounded-2xl p-6 space-y-4" aria-label="Store-brand version">
+            <div>
+              <label htmlFor="gen-brand" className={labelClasses}>
+                Store brand
+              </label>
+              <input
+                id="gen-brand"
+                className={inputClasses}
+                value={version.genericBrand}
+                onChange={(e) => setVersion({ ...version, genericBrand: e.target.value })}
+                placeholder="e.g. Great Value, Kirkland Signature, No Name"
+              />
+              <FieldError message={errors.genericBrand} />
+            </div>
+            <div>
+              <label htmlFor="gen-name" className={labelClasses}>
+                Store-brand product name
+              </label>
+              <input
+                id="gen-name"
+                className={inputClasses}
+                value={version.genericProductName}
+                onChange={(e) => setVersion({ ...version, genericProductName: e.target.value })}
+                placeholder="As printed on the package"
+              />
+              <FieldError message={errors.genericProductName} />
+            </div>
+            <div>
+              <label htmlFor="gen-store" className={labelClasses}>
+                Store
+              </label>
+              <input
+                id="gen-store"
+                className={inputClasses}
+                value={version.genericStore}
+                onChange={(e) => setVersion({ ...version, genericStore: e.target.value })}
+                placeholder="e.g. Walmart, Costco, Loblaws"
+              />
+              <FieldError message={errors.genericStore} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="gen-price" className={labelClasses}>
+                  Store-brand price (optional)
+                </label>
+                <input
+                  id="gen-price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  className={inputClasses}
+                  value={version.genericPrice}
+                  onChange={(e) => setVersion({ ...version, genericPrice: e.target.value })}
+                />
+              </div>
+              <div>
+                <label htmlFor="brand-price" className={labelClasses}>
+                  Name-brand price (optional)
+                </label>
+                <input
+                  id="brand-price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  className={inputClasses}
+                  value={version.nameBrandPrice}
+                  onChange={(e) => setVersion({ ...version, nameBrandPrice: e.target.value })}
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="note" className={labelClasses}>
+                Note (optional)
+              </label>
+              <textarea
+                id="note"
+                rows={3}
+                className={`${inputClasses} resize-none`}
+                value={version.note}
+                onChange={(e) => setVersion({ ...version, note: e.target.value })}
+                placeholder="What did you notice? Taste, texture, ingredients…"
+              />
+            </div>
+            <Button type="submit" loading={busy}>
+              Submit
+            </Button>
+          </form>
+        </>
+      )}
+    </div>
+  );
+}
+```
+
+- [ ] **Step 5: Run the tests**
+
+Run: `npx vitest run src/app/submit` → PASS. Run: `npx tsc --noEmit` and `npx eslint src/app/submit --max-warnings=0` → no output.
+
+If `getByRole("button", { name: /continue/i })` finds nothing because `Button` renders a spinner instead of text while loading, read `src/components/ui/Button.tsx` and assert on the button state it actually renders; do not change `Button`.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add src/app/submit
+git commit -m "feat(submit): two-step add-an-item flow — pick or create the brand item, then add a store brand"
+```
+
+---
+
+### Task 26: Admin review of brand items
+
+**Files:**
+- Modify: `src/app/api/admin/route.ts`, `src/app/api/admin/__tests__/route.test.ts`
+- Rewrite: `src/components/admin/SubmissionQueue.tsx`
+- Modify: `src/components/admin/__tests__/SubmissionQueue.test.tsx`
+- Modify: `src/app/admin/page.tsx`
+
+- [ ] **Step 1: Write the failing API tests**
+
+In `src/app/api/admin/__tests__/route.test.ts`:
+
+- Add after the `@/lib/auth` mock:
+
+```ts
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+import { revalidatePath } from "next/cache";
+```
+
+- Change the fixtures import to `import { makeBrandItem, makeComparison } from "@/test/fixtures";`
+- Append at the end of the file:
+
+```ts
+describe("admin review of brand items", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetServerSession.mockResolvedValue(mockAdminSession);
+  });
+
+  it("lists pending brand items alongside pending comparisons", async () => {
+    prismaMock.productComparison.findMany.mockResolvedValue([] as never);
+    prismaMock.brandItem.findMany.mockResolvedValue([makeBrandItem({ status: "PENDING" })] as never);
+
+    const body = await (await GET()).json();
+
+    expect(body.brandItems).toHaveLength(1);
+    expect(prismaMock.brandItem.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { status: "PENDING" } })
+    );
+  });
+
+  it("approves a brand item and refreshes its hub", async () => {
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem({ status: "PENDING" }) as never);
+    prismaMock.brandItem.update.mockResolvedValue(makeBrandItem() as never);
+
+    const res = await POST(makePostRequest({ action: "approve", brandItemId: "bi-1" }));
+
+    expect(res.status).toBe(200);
+    expect(prismaMock.brandItem.update).toHaveBeenCalledWith({
+      where: { id: "bi-1" },
+      data: { status: "APPROVED" },
+    });
+    expect(vi.mocked(revalidatePath)).toHaveBeenCalledWith("/item/general-mills-cheerios");
+  });
+
+  it("rejecting a brand item rejects its pending store brands", async () => {
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem({ status: "PENDING" }) as never);
+    prismaMock.brandItem.update.mockResolvedValue(makeBrandItem({ status: "REJECTED" }) as never);
+
+    await POST(makePostRequest({ action: "reject", brandItemId: "bi-1", reason: "Duplicate" }));
+
+    expect(prismaMock.productComparison.updateMany).toHaveBeenCalledWith({
+      where: { brandItemId: "bi-1", status: "PENDING" },
+      data: { status: "REJECTED", rejectionReason: "Duplicate" },
+    });
+  });
+
+  it("approving a store brand also approves its pending hub", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      makeComparison({ id: "comp-1", status: "PENDING", brandItemId: "bi-1" }) as never
+    );
+    prismaMock.productComparison.update.mockResolvedValue(makeComparison() as never);
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem({ status: "PENDING" }) as never);
+
+    await POST(makePostRequest({ action: "approve", comparisonId: "comp-1" }));
+
+    expect(prismaMock.brandItem.update).toHaveBeenCalledWith({
+      where: { id: "bi-1" },
+      data: { status: "APPROVED" },
+    });
+    expect(vi.mocked(revalidatePath)).toHaveBeenCalledWith("/item/general-mills-cheerios");
+  });
+
+  it("returns 404 for an unknown brand item", async () => {
+    prismaMock.brandItem.findUnique.mockResolvedValue(null);
+    const res = await POST(makePostRequest({ action: "approve", brandItemId: "nope" }));
+    expect(res.status).toBe(404);
+  });
+});
+```
+
+Run: `npx vitest run src/app/api/admin` → FAIL on the new block.
+
+- [ ] **Step 2: Replace `src/app/api/admin/route.ts`**
+
+```ts
+import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/db";
+import { requireAdmin } from "@/lib/admin";
+
+const VALID_ACTIONS = ["approve", "reject"] as const;
+type AdminAction = (typeof VALID_ACTIONS)[number];
+
+export async function GET() {
+  const result = await requireAdmin();
+  if ("error" in result) {
+    return NextResponse.json({ error: result.error }, { status: result.status });
+  }
+
+  const [comparisons, brandItems] = await Promise.all([
+    prisma.productComparison.findMany({
+      where: { status: "PENDING" },
+      include: {
+        submittedBy: true,
+        category: true,
+        brandItem: { select: { id: true, name: true, brand: true, status: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.brandItem.findMany({
+      where: { status: "PENDING" },
+      include: { submittedBy: { select: { name: true, username: true } }, category: true },
+      orderBy: { createdAt: "asc" },
+    }),
+  ]);
+
+  return NextResponse.json({ comparisons, brandItems: brandItems ?? [] });
+}
+
+async function reviewBrandItem(action: AdminAction, id: string, reason: unknown) {
+  const existing = await prisma.brandItem.findUnique({ where: { id } });
+  if (!existing) {
+    return NextResponse.json({ error: "Brand item not found" }, { status: 404 });
+  }
+
+  if (action === "approve") {
+    const brandItem = await prisma.brandItem.update({
+      where: { id },
+      data: { status: "APPROVED" },
+    });
+    revalidatePath(`/item/${existing.slug}`);
+    return NextResponse.json({ brandItem });
+  }
+
+  // A rejected item takes its pending store brands with it; they have
+  // nowhere to be published.
+  const brandItem = await prisma.brandItem.update({
+    where: { id },
+    data: { status: "REJECTED" },
+  });
+  await prisma.productComparison.updateMany({
+    where: { brandItemId: id, status: "PENDING" },
+    data: {
+      status: "REJECTED",
+      rejectionReason: typeof reason === "string" && reason ? reason : "Brand item rejected",
+    },
+  });
+  return NextResponse.json({ brandItem });
+}
+
+export async function POST(req: NextRequest) {
+  const result = await requireAdmin();
+  if ("error" in result) {
+    return NextResponse.json({ error: result.error }, { status: result.status });
+  }
+
+  let data: Record<string, unknown>;
+  try {
+    data = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  const { action, comparisonId, brandItemId, reason } = data;
+
+  if (!action || !VALID_ACTIONS.includes(action as AdminAction)) {
+    return NextResponse.json(
+      { error: `action must be one of: ${VALID_ACTIONS.join(", ")}` },
+      { status: 400 }
+    );
+  }
+
+  if (typeof brandItemId === "string" && brandItemId) {
+    return reviewBrandItem(action as AdminAction, brandItemId, reason);
+  }
+
+  if (!comparisonId || typeof comparisonId !== "string") {
+    return NextResponse.json(
+      { error: "comparisonId or brandItemId is required" },
+      { status: 400 }
+    );
+  }
+
+  const existing = await prisma.productComparison.findUnique({
+    where: { id: comparisonId },
+  });
+
+  if (!existing) {
+    return NextResponse.json({ error: "Comparison not found" }, { status: 404 });
+  }
+
+  if (action === "approve") {
+    const comparison = await prisma.productComparison.update({
+      where: { id: comparisonId },
+      data: { status: "APPROVED" },
+    });
+
+    await prisma.category.update({
+      where: { id: existing.categoryId },
+      data: { comparisonCount: { increment: 1 } },
+    });
+
+    // A store brand cannot be live on a hub that is not: approve both.
+    if (existing.brandItemId) {
+      const hub = await prisma.brandItem.findUnique({ where: { id: existing.brandItemId } });
+      if (hub?.status === "PENDING") {
+        await prisma.brandItem.update({ where: { id: hub.id }, data: { status: "APPROVED" } });
+      }
+      if (hub) revalidatePath(`/item/${hub.slug}`);
+    }
+
+    return NextResponse.json({ comparison });
+  }
+
+  // action === "reject"
+  const comparison = await prisma.productComparison.update({
+    where: { id: comparisonId },
+    data: {
+      status: "REJECTED",
+      rejectionReason: typeof reason === "string" ? reason : null,
+    },
+  });
+
+  return NextResponse.json({ comparison });
+}
+```
+
+Run: `npx vitest run src/app/api/admin` → PASS.
+
+- [ ] **Step 3: Add queue component tests**
+
+Append to `src/components/admin/__tests__/SubmissionQueue.test.tsx`, before the final `});`:
+
+```tsx
+  it("lists new brand items and approves them by brandItemId", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ brandItem: { id: "bi-1" } }) })
+    );
+    render(
+      <SubmissionQueue
+        initialComparisons={[]}
+        initialBrandItems={[
+          {
+            id: "bi-1",
+            name: "Cheerios",
+            brand: "General Mills",
+            size: "18 oz",
+            createdAt: "2026-10-01T00:00:00.000Z",
+            category: { name: "Grocery", icon: "🛒" },
+            submittedBy: { name: "Alice", username: "alice-1" },
+          },
+        ]}
+      />
+    );
+
+    expect(screen.getByText("General Mills Cheerios")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /approve/i }));
+
+    await waitFor(() => expect(screen.queryByText("General Mills Cheerios")).not.toBeInTheDocument());
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+      "/api/admin",
+      expect.objectContaining({ body: JSON.stringify({ action: "approve", brandItemId: "bi-1" }) })
+    );
+  });
+
+  it("names the brand item a store brand belongs to", () => {
+    render(
+      <SubmissionQueue
+        initialComparisons={[
+          {
+            ...MOCK_COMPARISONS[0],
+            brandItem: { id: "bi-1", name: "Advil", brand: "Advil", status: "APPROVED" },
+          },
+        ]}
+      />
+    );
+    expect(screen.getByText(/for: advil/i)).toBeInTheDocument();
+  });
+```
+
+Run: `npx vitest run src/components/admin` → FAIL on the new tests.
+
+- [ ] **Step 4: Replace `src/components/admin/SubmissionQueue.tsx`**
+
+```tsx
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { brandedName } from "@/lib/seo";
+
+interface Comparison {
+  id: string;
+  genericProductName: string;
+  genericBrand: string;
+  genericStore: string;
+  nameBrandProductName: string;
+  nameBrand: string;
+  createdAt: string | Date;
+  category: { name: string; icon: string } | null;
+  submittedBy: { name: string; username: string } | null;
+  brandItem?: { id: string; name: string; brand: string; status: string } | null;
+}
+
+interface BrandItemSubmission {
+  id: string;
+  name: string;
+  brand: string;
+  size: string | null;
+  createdAt: string | Date;
+  category: { name: string; icon: string } | null;
+  submittedBy: { name: string; username: string } | null;
+}
+
+interface SubmissionQueueProps {
+  initialComparisons: Comparison[];
+  initialBrandItems?: BrandItemSubmission[];
+}
+
+type Kind = "comparison" | "brandItem";
+
+function formatDate(date: string | Date) {
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(
+    new Date(date)
+  );
+}
+
+export function SubmissionQueue({ initialComparisons, initialBrandItems = [] }: SubmissionQueueProps) {
+  const [comparisons, setComparisons] = useState<Comparison[]>(initialComparisons);
+  const [brandItems, setBrandItems] = useState<BrandItemSubmission[]>(initialBrandItems);
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState<Record<string, string>>({});
+  const [processing, setProcessing] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function review(kind: Kind, id: string, action: "approve" | "reject") {
+    const key = `${kind}:${id}`;
+    setProcessing(key);
+    setError(null);
+    const target = kind === "comparison" ? { comparisonId: id } : { brandItemId: id };
+    const body =
+      action === "approve"
+        ? { action, ...target }
+        : { action, ...target, reason: rejectReason[key] ?? "" };
+    try {
+      const res = await fetch("/api/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        setError(data.error ?? `Failed to ${action}`);
+        return;
+      }
+      if (kind === "comparison") {
+        const approvedHub = comparisons.find((c) => c.id === id)?.brandItem?.id;
+        setComparisons((prev) => prev.filter((c) => c.id !== id));
+        // Approving a store brand approves its pending hub server-side.
+        if (action === "approve" && approvedHub) {
+          setBrandItems((prev) => prev.filter((b) => b.id !== approvedHub));
+        }
+      } else {
+        setBrandItems((prev) => prev.filter((b) => b.id !== id));
+        // Rejecting a hub rejects its pending store brands server-side.
+        if (action === "reject") {
+          setComparisons((prev) => prev.filter((c) => c.brandItem?.id !== id));
+        }
+      }
+      setRejecting(null);
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setProcessing(null);
+    }
+  }
+
+  // Plain render helpers, not nested components: a component defined inside
+  // another remounts on every render and trips the react-hooks lint rules.
+  function renderActions(kind: Kind, id: string) {
+    const key = `${kind}:${id}`;
+    return (
+      <>
+        {rejecting === key && (
+          <div>
+            <label htmlFor={`reject-reason-${key}`} className="block text-xs text-gray-500 mb-1">
+              Rejection reason (optional)
+            </label>
+            <textarea
+              id={`reject-reason-${key}`}
+              value={rejectReason[key] ?? ""}
+              onChange={(e) => setRejectReason((prev) => ({ ...prev, [key]: e.target.value }))}
+              placeholder="Why is this being rejected?"
+              rows={2}
+              className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-gray-900 text-sm placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-red-500/20 resize-none"
+            />
+          </div>
+        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            variant="primary"
+            size="sm"
+            loading={processing === key}
+            onClick={() => review(kind, id, "approve")}
+            disabled={processing !== null}
+          >
+            Approve
+          </Button>
+          {rejecting === key ? (
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={processing === key}
+                onClick={() => review(kind, id, "reject")}
+                disabled={processing !== null}
+              >
+                Confirm Reject
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setRejecting(null)} disabled={processing !== null}>
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setRejecting(key)}
+              disabled={processing !== null}
+              className="text-red-600 hover:text-red-700 border-red-200"
+            >
+              Reject
+            </Button>
+          )}
+        </div>
+      </>
+    );
+  }
+
+  function renderMeta(item: {
+    category: { name: string; icon: string } | null;
+    submittedBy: { name: string; username: string } | null;
+    createdAt: string | Date;
+  }) {
+    return (
+      <div className="flex items-center gap-2 mt-1 flex-wrap text-xs text-gray-500">
+        {item.category && (
+          <span>
+            {item.category.icon} {item.category.name}
+          </span>
+        )}
+        <span>&middot;</span>
+        <span>
+          Submitted by{" "}
+          {item.submittedBy ? `${item.submittedBy.name} (@${item.submittedBy.username})` : "anonymous"}
+        </span>
+        <span>&middot;</span>
+        <span>{formatDate(item.createdAt)}</span>
+      </div>
+    );
+  }
+
+  if (comparisons.length === 0 && brandItems.length === 0) {
+    return (
+      <div className="glass rounded-2xl p-10 text-center">
+        <div className="text-4xl mb-3 opacity-40">&#10003;</div>
+        <p className="text-gray-700 font-medium">All caught up!</p>
+        <p className="text-gray-500 text-sm mt-1">No pending submissions to review.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8">
+      {error && <div className="bg-red-50 rounded-xl p-4 text-red-600 text-sm">{error}</div>}
+
+      {brandItems.length > 0 && (
+        <section className="space-y-4">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-500">New name-brand items</h3>
+          {brandItems.map((item) => (
+            <div key={item.id} className="glass rounded-2xl p-5 space-y-4" data-testid="brand-item-submission">
+              <div>
+                <h4 className="text-gray-900 font-semibold text-sm">{brandedName(item.brand, item.name)}</h4>
+                {item.size && <p className="text-xs text-gray-500">{item.size}</p>}
+                {renderMeta(item)}
+              </div>
+              {renderActions("brandItem", item.id)}
+            </div>
+          ))}
+        </section>
+      )}
+
+      {comparisons.length > 0 && (
+        <section className="space-y-4">
+          {brandItems.length > 0 && (
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-500">Store brands</h3>
+          )}
+          {comparisons.map((comp) => (
+            <div key={comp.id} className="glass rounded-2xl p-5 space-y-4" data-testid="submission-item">
+              <div>
+                <h4 className="text-gray-900 font-semibold text-sm">
+                  {comp.genericProductName} vs {comp.nameBrandProductName}
+                </h4>
+                <p className="mt-1 text-xs text-gray-500">
+                  {comp.genericBrand} ({comp.genericStore}) vs {comp.nameBrand}
+                </p>
+                {comp.brandItem && (
+                  <p className="mt-1 text-xs text-gray-600">
+                    For: {brandedName(comp.brandItem.brand, comp.brandItem.name)}
+                    {comp.brandItem.status === "PENDING" ? " (new item — approving this approves it too)" : ""}
+                  </p>
+                )}
+                {renderMeta(comp)}
+              </div>
+              {renderActions("comparison", comp.id)}
+            </div>
+          ))}
+        </section>
+      )}
+    </div>
+  );
+}
+```
+
+Run: `npx vitest run src/components/admin` → PASS. If an existing test looks up the item title by `role: "heading"` at a specific level, the change from `h3` to `h4` is the cause — keep `h4` and update that assertion's `level`.
+
+- [ ] **Step 5: Update `src/app/admin/page.tsx`**
+
+(a) Replace `getPendingComparisons` with:
+
+```tsx
+async function getPending() {
+  try {
+    return await Promise.all([
+      prisma.productComparison.findMany({
+        where: { status: "PENDING" },
+        include: {
+          submittedBy: { select: { name: true, username: true } },
+          category: { select: { name: true, icon: true } },
+          brandItem: { select: { id: true, name: true, brand: true, status: true } },
+        },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.brandItem.findMany({
+        where: { status: "PENDING" },
+        include: {
+          submittedBy: { select: { name: true, username: true } },
+          category: { select: { name: true, icon: true } },
+        },
+        orderBy: { createdAt: "asc" },
+      }),
+    ]);
+  } catch {
+    return [[], []] as const;
+  }
+}
+```
+
+(b) In `AdminPage`, replace `const pending = await getPendingComparisons();` with `const [pending, pendingItems] = await getPending();`. Add `brandItem: c.brandItem ?? null,` to the object built in `pending.map(...)`, and after that map add:
+
+```tsx
+  const brandItems = pendingItems.map((b) => ({
+    id: b.id,
+    name: b.name,
+    brand: b.brand,
+    size: b.size,
+    createdAt: b.createdAt.toISOString(),
+    category: b.category ?? null,
+    submittedBy: b.submittedBy ?? null,
+  }));
+  const total = pending.length + brandItems.length;
+```
+
+(c) Replace `pending.length` in the summary paragraph with `total` (three occurrences), and pass the new prop: `<SubmissionQueue initialComparisons={comparisons} initialBrandItems={brandItems} />`.
+
+- [ ] **Step 6: Verify**
+
+Run: `npx vitest run src/app/api/admin src/components/admin` → PASS. Run: `npx tsc --noEmit` → no output.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add src/app/api/admin src/components/admin src/app/admin/page.tsx
+git commit -m "feat(admin): review new brand items; approving a store brand approves its hub"
+```
+
+---
+
+### Task 27: Seed — build hubs for seeded grocery pairs
+
+**Files:**
+- Modify: `prisma/seed.ts`
+
+The seed is for local and dev databases only. Never run it against production; it deletes everything first.
+
+- [ ] **Step 1: Add imports**
+
+After the `PrismaNeon` import at the top of `prisma/seed.ts`, add:
+
+```ts
+import { planBrandItems } from "../src/lib/brand-items";
+import { PHARMA_CATEGORY_SLUGS } from "../src/lib/integrity";
+```
+
+- [ ] **Step 2: Clear brand items**
+
+In Step 1 (clear existing data), directly after `await prisma.productComparison.deleteMany();`, add:
+
+```ts
+  await prisma.brandItem.deleteMany();
+```
+
+- [ ] **Step 3: Build hubs after the comparisons are created**
+
+Directly after the line ``console.log(`Created ${allComparisons.length} product comparisons.`);``, add:
+
+```ts
+  // ─── Brand item hubs ─────────────────────────────────────────────────────
+  // The same planner the production backfill uses, so local data matches.
+
+  const categorySlugById = new Map(
+    [grocery, health, cleaning, baby, personalCare, petSupplies, electronics, homeGarden].map(
+      (c) => [c.id, c.slug]
+    )
+  );
+  const seededPairs = await prisma.productComparison.findMany({
+    select: {
+      id: true,
+      status: true,
+      nameBrand: true,
+      nameBrandProductName: true,
+      categoryId: true,
+      brandItemId: true,
+    },
+  });
+  const hubPlan = planBrandItems(
+    seededPairs.map((p) => ({ ...p, category: { slug: categorySlugById.get(p.categoryId) ?? "" } })),
+    { excludeCategorySlugs: PHARMA_CATEGORY_SLUGS }
+  );
+  for (const planned of hubPlan.items) {
+    const hub = await prisma.brandItem.create({
+      data: {
+        slug: planned.slug,
+        name: planned.name,
+        brand: planned.brand,
+        categoryId: planned.categoryId,
+        status: planned.status,
+        submittedById: admin.id,
+      },
+    });
+    await prisma.productComparison.updateMany({
+      where: { id: { in: planned.comparisonIds } },
+      data: { brandItemId: hub.id },
+    });
+  }
+  console.log(`Created ${hubPlan.items.length} brand item hubs.`);
+  if (hubPlan.nearDuplicates.length) {
+    console.log("Near-duplicate brand item keys (not merged):", hubPlan.nearDuplicates);
+  }
+```
+
+- [ ] **Step 4: Check it compiles under tsx without touching a database**
+
+`prisma/` is excluded from `tsc`, so check the import graph by transpiling only:
+
+Run: `npx tsx --eval "import('./src/lib/brand-items').then(m => console.log(typeof m.planBrandItems))"`
+Expected: `function`
+
+Do **not** run `npx prisma db seed` unless `DATABASE_URL` points at a disposable dev database (see Task 29, Step 4).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add prisma/seed.ts
+git commit -m "chore(seed): group seeded grocery pairs into brand item hubs"
+```
+
+---
+
+### Task 28: Documentation
+
+**Files:**
+- Modify: `CLAUDE.md`
+- Modify: `docs/superpowers/specs/2026-10-03-grocery-brand-item-hubs-design.md`
+
+- [ ] **Step 1: Update `CLAUDE.md`**
+
+Make these edits:
+
+(a) Replace the first paragraph under `## Project Overview` with:
+
+```markdown
+Community-driven website where shoppers look up a name-brand grocery item and see which store-brand alternatives other shoppers say are worth buying. **Grocery-first:** each name-brand item has a hub page (`/item/[slug]`) listing every store brand with one-tap "Worth it / Close enough / Stick with brand" ratings. Pharma pages (FDA Orange Book) remain as a secondary section with sourced equivalence answers.
+```
+
+(b) In `## Project Structure`, add under `app/`: `item/[slug]/            # Brand item hub (ISR 60s, never reads the session)` and `api/brand-items/        # Search/fetch/create brand items`. Add under `components/`: `hub/                    # BrandItemCard, AlternativeRow, HubAlternatives`. Add under `lib/`:
+
+```
+    brand-items.ts        # planBrandItems() — pure grouping of pairs into hubs; brandItemKey()
+    hub.ts                # Pure hub shaping: toAlternativeView, rankAlternatives, summarizeHub, collapseToHubs
+    hub-queries.ts        # getHub(), getHubCards() — DB loaders
+    vote-labels.ts        # Vote wording per variant (grocery/pharma); formatCommunityRead()
+    pending-vote.ts       # Holds a signed-out vote in sessionStorage across sign-in
+    safe-callback.ts      # Same-site-only callbackUrl for the sign-in page
+    slugify.ts            # Pure slugify (scripts and seed import it)
+```
+
+(c) In `## Data Model`, add as the first bullet:
+
+```markdown
+- **BrandItem** — a name-brand product a shopper recognises (`name`, `brand`, `size?`, `categoryId`, `status`). Its store-brand alternatives are `ProductComparison` rows with `brandItemId` set. Pharma comparisons never have a `brandItemId`.
+```
+
+(d) Add a new section before `### Equivalence — the primary answer`:
+
+```markdown
+### Grocery hubs and voting — the primary experience
+
+- A hub lists approved alternatives ranked by live votes (`rankAlternatives`): verdict strength, then vote count, then savings.
+- Community read (`describeCommunityRead`): 0 votes → "No ratings yet"; 1–4 → "Early read: 2 of 3 say worth it" (no badge); ≥5 → verdict.
+- One-tap voting: signed-out taps are stored under `sessionStorage["gon:pendingVote"]` (30-minute TTL), the reader signs in via `/auth/signin?callbackUrl=…#vote-<id>`, and `VoteButtons` casts the held vote on return. There is no account-age block; rate limiting still applies.
+- Hub pages are ISR-cached. The reader's votes for every row load in one call: `GET /api/votes?comparisonIds=a,b,c` (max 50).
+- Admins' own brand items and store brands are created APPROVED; everyone else's go to the admin queue. Approving a store brand approves its pending hub; rejecting a hub rejects its pending store brands.
+- Indexing: hubs with ≥1 approved alternative are indexed and in the sitemap; pair pages are indexed when they have a sourced basis or ≥5 real votes.
+```
+
+(e) In `### Equivalence — the primary answer`, change the heading to `### Equivalence — the pharma answer` and change the first sentence "**The site is fact-first.**" to "**Pharma pages are fact-first.**"
+
+(f) In `### Vote integrity — read before touching votes`, replace "Votes are the *secondary* signal" with "For pharma, votes are the *secondary* signal; for grocery they are the answer, which makes the integrity rule below even more important".
+
+(g) In `## Admin Operations`, replace the `fix-integrity.ts` comment with "# Reconcile stored vote counters against real Vote rows and downgrade uncited CONFIRMED evidence. Dry-run. (It no longer unpublishes anything.)" and add:
+
+````markdown
+```bash
+# Additive BrandItem migration (table, column, FKs). Safe before deploy.
+npx tsx prisma/apply-brand-item-migration.ts
+
+# Group existing grocery/household pairs into hubs. Dry-run by default.
+npx tsx scripts/build-brand-items.ts
+```
+````
+
+(h) Replace the **Launch order** paragraph with the sequence from Phase 3 of `docs/superpowers/plans/2026-10-03-grocery-brand-item-hubs.md` (steps L1–L9, one line each).
+
+(i) In `## Conventions`, replace "All 505 tests must pass" with "All tests must pass".
+
+- [ ] **Step 2: Note the planning refinements in the spec**
+
+Append to `docs/superpowers/specs/2026-10-03-grocery-brand-item-hubs-design.md`:
+
+```markdown
+
+## Refinements made during planning
+
+- The brand item key strips a leading brand from the product name, so "Bumble Bee Chunk Light Tuna" and "Chunk Light Tuna" (brand Bumble Bee) are one item.
+- Homepage suggestions are coffee, ketchup, tuna, yogurt, flour, spaghetti — the seed has no cereal, peanut butter or paper towel items.
+- Category counts keep counting approved comparisons (each store version is one).
+- Grocery pair pages hide the "We haven't verified this one yet" banner; pharma pages keep it.
+- Top Rated shows most-rated store brands (live votes) above verified generics.
+- The submit form does not prefill the name-brand price from earlier alternatives (deferred; prices vary by store).
+```
+
+- [ ] **Step 3: Commit**
+
+```bash
+git add CLAUDE.md docs/superpowers/specs/2026-10-03-grocery-brand-item-hubs-design.md
+git commit -m "docs: describe the grocery-first hub architecture and launch order"
+```
+
+---
+
+### Task 29: Full verification
+
+**Files:** none (fix forward in the task that owns any failure)
+
+- [ ] **Step 1: Full suite, types, lint**
+
+Run: `npm test` → all pass; the count is Task 0's baseline plus the new tests.
+Run: `npx tsc --noEmit` → no output.
+Run: `npx eslint src --max-warnings=0` → no output.
+
+- [ ] **Step 2: Production build**
+
+Run: `npm run build`
+Expected: completes; the route list includes `ƒ /item/[slug]` or `● /item/[slug]` with revalidate 60, and `/compare/[slug]` still shows revalidate 60. If `/item/[slug]` is listed as fully dynamic (`ƒ` with no revalidate), something on the page reads cookies or headers — find and remove it.
+
+The build may query the database for ISR pages. Every query is wrapped in `try/catch`, so a database without the new schema produces empty pages, not a failed build. It only reads.
+
+- [ ] **Step 3: Leftover references**
+
+Run: `git grep -n "Contribute\|share your experience\|Submit a comparison" -- src ':!**/__tests__/**'`
+Expected: only `Footer.tsx` ("Contribute" link to `/submit`, intentionally unchanged). Fix anything else.
+
+- [ ] **Step 4: Browser check (only with a disposable database — ask the owner first)**
+
+`.env` points at production, which does not have the new schema yet, and voting locally would write to it. Ask the owner whether to create a Neon **branch** of the production database (Neon console → Branches → New branch; free tier includes branches). With its connection string in a local `.env.development.local` as `DATABASE_URL`:
+
+```bash
+npx prisma db push
+npx prisma db seed
+```
+
+Then start the dev server with `preview_start` (config `name` from `.claude/launch.json`) and check:
+1. `/` shows "Is the store brand worth it?", grocery suggestions, and "Recently Added" hub cards.
+2. `/item/<a seeded hub slug>` shows store brands with three vote buttons each.
+3. Signed out, tapping "Worth it" goes to `/auth/signin?callbackUrl=…`.
+4. `/submit?brandItem=<slug>` (signed out) offers sign-in with the return path.
+5. `/compare/<a grocery pair slug>` links back to its hub.
+6. Mobile width (375px): hub rows and vote buttons fit without horizontal scroll.
+
+If the owner declines a branch database, skip this step and say so in the PR description.
+
+- [ ] **Step 5: Hand off**
+
+Use superpowers:finishing-a-development-branch. The PR targets `master` and includes the `claude/website-review-roadmap-d90d45` commits this branch was built on. The PR description lists Phase 3 below as the post-merge checklist. Do not merge; merging deploys to production.
+
+---
+
+# Phase 3 — Launch (owner-run or owner-confirmed, one step at a time)
+
+Every step touches production. Run each only after the owner says yes **to that step**. `DATABASE_URL` in `.env` must point at production for L1, L2, L4–L7; confirm the host each script prints before answering `y`.
+
+- [ ] **L1. Equivalence migration (additive, existing script)**
+  `npx tsx prisma/apply-equivalence-migration.ts` → every step `✓`.
+
+- [ ] **L2. Brand item migration (additive)**
+  `npx tsx prisma/apply-brand-item-migration.ts` → prints the host, asks to confirm, every step `✓`. The deployed old code ignores the new table and column.
+
+- [ ] **L3. Merge the PR**
+  Owner merges into `master`; Vercel deploys. Wait for the deployment to show **Ready**, then check `https://genericornot.com/` loads.
+
+- [ ] **L4. Schema sync**
+  `npx prisma db push` → its only change should be dropping `fdaGenericDrugId` (and it may warn about data loss in that unused, empty column). If it proposes anything touching `BrandItem` or `brandItemId`, stop and compare against `prisma/apply-brand-item-migration.ts`.
+
+- [ ] **L5. Integrity fix**
+  `npx tsx scripts/fix-integrity.ts` (dry run) → owner reviews the counter resets → `npx tsx scripts/fix-integrity.ts --apply`. Nothing is unpublished.
+
+- [ ] **L6. Build hubs**
+  `npx tsx scripts/build-brand-items.ts` (dry run) → owner reviews the item list, near-duplicates and mixed categories, fixes source rows if needed → `npx tsx scripts/build-brand-items.ts --apply`.
+
+- [ ] **L7. Pharma pages (optional)**
+  `npx tsx scripts/generate-drug-pages.ts --limit 300` (dry run) → owner decides → `--apply`.
+
+- [ ] **L8. Smoke test production**
+  Homepage shows hub cards; one hub page loads; sign in with Google, tap a vote on a hub, confirm it sticks after reload; sign out, tap a vote, sign in, confirm "Saved your vote"; `https://genericornot.com/sitemap.xml` lists `/item/` URLs.
+
+- [ ] **L9. Owner: search engines**
+  Submit `https://genericornot.com/sitemap.xml` in Google Search Console and Bing Webmaster Tools.
