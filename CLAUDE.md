@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Community-driven website where users look up, vote on, and contribute evidence about whether generic/store-brand products are the same quality as name-brand equivalents. Helps shoppers save money by surfacing community knowledge about which generics are worth buying.
+Community-driven website where shoppers look up a name-brand grocery item and see which store-brand alternatives other shoppers say are worth buying. **Grocery-first:** each name-brand item has a hub page (`/item/[slug]`) listing every store brand with one-tap "Worth it / Close enough / Stick with brand" ratings. Pharma pages (FDA Orange Book) remain as a secondary section with sourced equivalence answers.
 
 **Live site:** https://genericornot.com
 **GitHub repo:** https://github.com/seawaydigital/genericornot
@@ -47,8 +47,10 @@ src/
       admin/evidence/[id]/ # DELETE a piece of evidence (moderation)
       admin/users/[id]/   # PATCH { banned, removeEvidence? } — suspend / reinstate an account
       categories/         # GET categories list
+      brand-items/        # Search/fetch/create brand items
     auth/
       signin/             # Custom sign-in page (Google + Facebook)
+    item/[slug]/          # Brand item hub (ISR 60s, never reads the session)
     compare/[slug]/       # Comparison detail page (2-column: BrandHero + sidebar)
     categories/           # Category index page
     categories/[slug]/    # Category browsing with filters
@@ -75,6 +77,7 @@ src/
                           # EvidenceList, EvidenceForm, FreshnessIndicator, FlagOutdatedButton
     category/             # CategoryGrid, CategoryFilter
     home/                 # TrendingSection, RecentActivity
+    hub/                  # BrandItemCard, AlternativeRow, HubAlternatives
     admin/                # SubmissionQueue, ModerationPanel (recent evidence, suspensions)
     ui/                   # Badge, Button, Card, EmptyState, ProductIcon, Skeleton
   lib/
@@ -93,11 +96,19 @@ src/
     limits.ts             # LIMITS + isSafeHttpUrl/parseOptionalLink for user input
     seo.ts                # SEO metadata helpers (brand-first titles, JSON-LD, serializeJsonLd)
     brand-logos.ts        # Brand-to-domain mapping for logo.dev API (75+ brands)
+    brand-items.ts        # planBrandItems() — pure grouping of pairs into hubs; brandItemKey()
+    hub.ts                # Pure hub shaping: toAlternativeView, rankAlternatives, summarizeHub, collapseToHubs
+    hub-queries.ts        # getHub(), getHubCards() — DB loaders
+    vote-labels.ts        # Vote wording per variant (grocery/pharma); formatCommunityRead()
+    pending-vote.ts       # Holds a signed-out vote in sessionStorage across sign-in
+    safe-callback.ts      # Same-site-only callbackUrl for the sign-in page
+    slugify.ts            # Pure slugify (scripts and seed import it)
   prisma/
     schema.prisma         # Database schema (all models + enums + searchVector tsvector field)
     seed.ts               # Seed data (120 comparisons: 100 US + 20 Canadian, uses PrismaNeon adapter)
     seed-guard.ts         # checkSeedTarget() — the seed refuses non-local hosts unless confirmed
     apply-moderation-migration.ts # Additive prod migration: User.bannedAt + OutdatedFlag
+    apply-brand-item-migration.ts # Additive prod migration: BrandItem table + ProductComparison.brandItemId
     apply-search-migration.ts  # Script to apply full-text search indexes (run with npx tsx)
     search_vector_migration_backup/ # Raw SQL for tsvector migration
   test/
@@ -109,6 +120,7 @@ src/
 
 ## Data Model
 
+- **BrandItem** — a name-brand product a shopper recognises (`name`, `brand`, `size?`, `categoryId`, `status`). Its store-brand alternatives are `ProductComparison` rows with `brandItemId` set. Pharma comparisons never have a `brandItemId`.
 - **ProductComparison** — central entity with generic + name brand details, equivalence basis + citation, pharma identity (activeIngredient/strength/dosageForm/route/isPrescription), clinicalCaution, verdict, confidence, status, lastVerifiedAt, flaggedOutdated, flagCount, searchVector (tsvector)
 - **FdaDrug** — FDA Orange Book reference table, one row per approved product. **No relation to ProductComparison**: a comparison is a brand↔molecule pair and resolves *many* FdaDrug rows by normalised `activeIngredient` (every strength, form, and applicant)
 - **Vote** — one per user per comparison (upsert), triggers verdict recomputation
@@ -120,9 +132,18 @@ src/
 
 ## Core Business Logic
 
-### Equivalence — the primary answer (`src/lib/equivalence.ts`)
+### Grocery hubs and voting — the primary experience
 
-**The site is fact-first.** A page's headline answer comes from sourced
+- A hub lists approved alternatives ranked by live votes (`rankAlternatives`): verdict strength, then vote count, then savings.
+- Community read (`describeCommunityRead`): 0 votes → "No ratings yet"; 1–4 → "Early read: 2 of 3 say worth it" (no badge); ≥5 → verdict.
+- One-tap voting: signed-out taps are stored under `sessionStorage["gon:pendingVote"]` (30-minute TTL), the reader signs in via `/auth/signin?callbackUrl=…#vote-<id>`, and `VoteButtons` casts the held vote on return. There is no account-age block; rate limiting still applies.
+- Hub pages are ISR-cached. The reader's votes for every row load in one call: `GET /api/votes?comparisonIds=a,b,c` (max 50).
+- Admins' own brand items and store brands are created APPROVED; everyone else's go to the admin queue. Approving a store brand approves its pending hub; rejecting a hub rejects its pending store brands.
+- Indexing: hubs with ≥1 approved alternative are indexed and in the sitemap; pair pages are indexed when they have a sourced basis or ≥5 real votes.
+
+### Equivalence — the pharma answer (`src/lib/equivalence.ts`)
+
+**Pharma pages are fact-first.** A page's headline answer comes from sourced
 evidence, not from votes. This is what lets a page carry value on day one with
 zero users; the vote-only model could not, because a verdict needed 5 votes so
 every new page said "we don't know".
@@ -172,7 +193,7 @@ filter; the comparison page recomputes votes via `tallyVotes()`.
 
 ### Vote integrity — read before touching votes
 
-Votes are the *secondary* signal: they answer "did it work for you", not "is it
+For pharma, votes are the *secondary* signal; for grocery they are the answer, which makes the integrity rule below even more important: they answer "did it work for you", not "is it
 the same". Hard rule:
 
 > If a number is displayed as a vote count, a `Vote` row must exist behind it.
@@ -291,9 +312,16 @@ npx tsx scripts/promote-admin.ts you@example.com
 ```
 
 ```bash
-# Reconcile stored vote counters against real Vote rows, unpublish comparisons
-# with no sourced basis, and downgrade uncited CONFIRMED evidence. Dry-run.
+# Reconcile stored vote counters against real Vote rows and downgrade uncited CONFIRMED evidence. Dry-run. (It no longer unpublishes anything.)
 npx tsx scripts/fix-integrity.ts
+```
+
+```bash
+# Additive BrandItem migration (table, column, FKs). Safe before deploy.
+npx tsx prisma/apply-brand-item-migration.ts
+
+# Group existing grocery/household pairs into hubs. Dry-run by default.
+npx tsx scripts/build-brand-items.ts
 ```
 
 ```bash
@@ -315,10 +343,19 @@ npx tsx prisma/apply-equivalence-migration.ts
 npx tsx prisma/apply-moderation-migration.ts
 ```
 
-**Launch order:** `apply-equivalence-migration.ts` → `apply-moderation-migration.ts` → deploy →
-`npx prisma db push` (drops `fdaGenericDrugId`) → `fix-integrity.ts --apply`
-→ `generate-drug-pages.ts --apply` → submit sitemap. The Orange Book import
-has already been run on production (48,083 `FdaDrug` rows as of 2026-09-12).
+**Launch order** (each step touches production; run it only after the owner says yes to that step):
+1. L1 `npx tsx prisma/apply-equivalence-migration.ts` (additive)
+2. L2 `npx tsx prisma/apply-brand-item-migration.ts` (additive)
+3. L2b `npx tsx prisma/apply-moderation-migration.ts` (additive)
+4. L3 merge the PR into `master`; wait for the Vercel deploy to show Ready
+5. L4 `npx prisma db push` — should only drop `fdaGenericDrugId`
+6. L5 `npx tsx scripts/fix-integrity.ts` dry run → owner review → `--apply` (nothing is unpublished)
+7. L6 `npx tsx scripts/build-brand-items.ts` dry run → owner reviews groupings → `--apply`
+8. L7 optional: `npx tsx scripts/generate-drug-pages.ts --limit 300` → `--apply`
+9. L8 smoke test: homepage hub cards, a hub page, a vote that sticks, the signed-out vote round trip, `/item/` URLs in the sitemap
+10. L9 owner: submit `/sitemap.xml` to Google Search Console and Bing Webmaster Tools
+
+The Orange Book import has already been run on production (48,083 `FdaDrug` rows as of 2026-09-12).
 
 ⚠️ **Never run a bare `prisma db push` for this schema against production
 before the new code is deployed.** It drops `fdaGenericDrugId`, which the
@@ -327,8 +364,8 @@ until the deploy finishes.
 
 ⚠️ **The production database still holds the fabricated vote counters.** The
 code no longer produces or displays them, but the stored values remain until
-`fix-integrity.ts --apply` is run against production. Unpublishing sets status
-to PENDING, so it is reversible. As of 2026-09-12 production has exactly one
+`fix-integrity.ts --apply` is run against production. It rewrites counters only;
+nothing is unpublished. As of 2026-09-12 production has exactly one
 real `Vote` row.
 
 Point your local `.env` `DATABASE_URL` at the target database (prod or dev) before running. The user must have signed in at least once so their `User` row exists. Script is idempotent.
@@ -422,7 +459,7 @@ See `.env.example` for required variables:
 ## Conventions
 
 - Tests colocated in `__tests__/` directories next to source
-- All 617 tests must pass before pushing; `npx tsc --noEmit` and `npx eslint src --max-warnings=0` must be clean
+- All tests must pass before pushing; `npx tsc --noEmit` and `npx eslint src --max-warnings=0` must be clean
 - All new comparisons start as PENDING, require admin approval
 - One vote per user per comparison (upsert pattern)
 - Slugs auto-generated from product names with collision suffix

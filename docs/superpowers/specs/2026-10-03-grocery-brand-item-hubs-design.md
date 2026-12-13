@@ -311,3 +311,12 @@ production step below is confirmed with the owner before it runs:
 
 `CLAUDE.md` is updated to describe the grocery-first architecture, the hub model,
 the revised integrity rule, and this launch sequence.
+
+## Refinements made during planning
+
+- The brand item key strips a leading brand from the product name, so "Bumble Bee Chunk Light Tuna" and "Chunk Light Tuna" (brand Bumble Bee) are one item.
+- Homepage suggestions are coffee, ketchup, tuna, yogurt, flour, spaghetti — the seed has no cereal, peanut butter or paper towel items.
+- Category counts keep counting approved comparisons (each store version is one).
+- Grocery pair pages hide the "We haven't verified this one yet" banner; pharma pages keep it.
+- Top Rated shows most-rated store brands (live votes) above verified generics.
+- The submit form does not prefill the name-brand price from earlier alternatives (deferred; prices vary by store).
