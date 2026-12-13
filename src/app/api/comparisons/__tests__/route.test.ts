@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { prismaMock } from "@/test/mock-prisma";
+import { prismaMock, asMock } from "@/test/mock-prisma";
+import { makeComparison } from "@/test/fixtures";
 
 // Import route handlers after mock is set up
 import { GET as getList } from "../route";
@@ -17,26 +18,28 @@ const mockCategory = {
 };
 
 const mockComparison = {
-  id: "comp-1",
-  slug: "generic-cereal-vs-kelloggs",
-  genericProductName: "Store Cereal",
-  genericBrand: "Great Value",
-  genericStore: "Walmart",
-  genericPrice: null,
-  genericImageUrl: null,
-  nameBrandProductName: "Frosted Flakes",
-  nameBrand: "Kellogg's",
-  nameBrandPrice: null,
-  nameBrandImageUrl: null,
-  categoryId: "cat-1",
-  verdict: "SAME_QUALITY" as const,
-  confidenceScore: 80,
-  totalVotes: 40,
-  status: "APPROVED" as const,
-  rejectionReason: null,
-  submittedById: null,
-  createdAt: new Date("2026-01-01"),
-  updatedAt: new Date("2026-01-01"),
+  ...makeComparison({
+    id: "comp-1",
+    slug: "generic-cereal-vs-kelloggs",
+    genericProductName: "Store Cereal",
+    genericBrand: "Great Value",
+    genericStore: "Walmart",
+    genericPrice: null,
+    genericImageUrl: null,
+    nameBrandProductName: "Frosted Flakes",
+    nameBrand: "Kellogg's",
+    nameBrandPrice: null,
+    nameBrandImageUrl: null,
+    categoryId: "cat-1",
+    verdict: "SAME_QUALITY",
+    confidenceScore: 80,
+    totalVotes: 40,
+    status: "APPROVED",
+    rejectionReason: null,
+    submittedById: null,
+    createdAt: new Date("2026-01-01"),
+    updatedAt: new Date("2026-01-01"),
+  }),
   category: mockCategory,
 };
 
@@ -179,7 +182,7 @@ describe("GET /api/comparisons/[slug]", () => {
   it("returns comparison with category, evidence, and vote breakdown", async () => {
     const fullComparison = { ...mockComparison, evidence: mockEvidence };
     prismaMock.productComparison.findUnique.mockResolvedValue(fullComparison);
-    prismaMock.vote.groupBy.mockResolvedValue(mockVoteBreakdown as any);
+    asMock(prismaMock.vote.groupBy).mockResolvedValue(mockVoteBreakdown);
 
     const req = makeRequest("/api/comparisons/generic-cereal-vs-kelloggs");
     const res = await getSingle(req, {

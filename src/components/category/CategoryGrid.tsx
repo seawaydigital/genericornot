@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 interface CategoryGridCategory {
   id: string;
@@ -22,7 +23,12 @@ export function CategoryGrid({ categories }: CategoryGridProps) {
       </div>
 
       {categories.length === 0 ? (
-        <p className="mt-8 text-gray-400 text-sm">No categories available yet.</p>
+        <EmptyState
+          className="mt-8"
+          icon="🗂"
+          title="No categories available yet"
+          description="Categories appear as comparisons are added."
+        />
       ) : (
         <div className="mt-8 grid grid-cols-2 md:grid-cols-4 gap-4">
           {categories.map((category) => (
@@ -39,7 +45,7 @@ export function CategoryGrid({ categories }: CategoryGridProps) {
               <span className="text-gray-700 font-medium text-sm text-center leading-snug">
                 {category.name}
               </span>
-              <span className="text-gray-400 text-xs">
+              <span className="text-gray-500 text-xs">
                 {category.comparisonCount}{" "}
                 {category.comparisonCount === 1 ? "comparison" : "comparisons"}
               </span>

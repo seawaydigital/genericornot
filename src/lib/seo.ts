@@ -25,9 +25,34 @@ interface CategoryForSeo {
 
 const BASE_URL = "https://genericornot.com";
 
+/**
+ * "Prilosec" + "Prilosec OTC (Omeprazole 20mg)" should read as the product
+ * name alone; the seed usually stores product names with the brand already in
+ * them. Only a whole-word prefix counts, so brand "Ad" still prefixes "Advil".
+ */
+export function brandedName(brand: string, productName: string): string {
+  const b = brand.trim();
+  const p = productName.trim();
+  const startsWithBrand =
+    p.toLowerCase().startsWith(b.toLowerCase()) &&
+    (p.length === b.length || /[\s(,-]/.test(p[b.length]));
+  return b === "" || startsWithBrand ? p : `${b} ${p}`;
+}
+
 export function getComparisonMetadata(comparison: ComparisonForSeo): Metadata {
-  const title = `${comparison.nameBrand} ${comparison.nameBrandProductName} — Generic Alternative | GenericOrNot`;
-  const description = `Is ${comparison.genericBrand} ${comparison.genericProductName} (${comparison.genericStore}) the same quality as ${comparison.nameBrand} ${comparison.nameBrandProductName}? Community verdict: ${formatVerdict(comparison.verdict)} with ${comparison.totalVotes} vote${comparison.totalVotes !== 1 ? "s" : ""}.`;
+  const nameBrandFull = brandedName(comparison.nameBrand, comparison.nameBrandProductName);
+  const genericFull = brandedName(comparison.genericBrand, comparison.genericProductName);
+  const title = `${nameBrandFull} — Generic Alternative | GenericOrNot`;
+
+  const question = `Is ${genericFull} (${comparison.genericStore}) the same quality as ${nameBrandFull}?`;
+
+  // Only make a community claim when real votes back it. With no votes there is
+  // nothing to report, so the description stays with the question alone.
+  const description =
+    comparison.totalVotes > 0
+      ? `${question} Community verdict: ${formatVerdict(comparison.verdict)} with ${comparison.totalVotes} vote${comparison.totalVotes !== 1 ? "s" : ""}.`
+      : `${question} Compare ingredients, price, and real-world reports.`;
+
   const url = `${BASE_URL}/compare/${comparison.slug}`;
 
   return {
@@ -112,21 +137,24 @@ export function getComparisonJsonLd(comparison: ComparisonForSeo): object {
     "@context": "https://schema.org",
     "@type": "Product",
     name: comparison.nameBrandProductName,
-    description: `Community comparison: ${comparison.genericBrand} ${comparison.genericProductName} vs ${comparison.nameBrand} ${comparison.nameBrandProductName}. Verdict: ${formatVerdict(comparison.verdict)}.`,
+    description: `Community comparison: ${brandedName(comparison.genericBrand, comparison.genericProductName)} vs ${brandedName(comparison.nameBrand, comparison.nameBrandProductName)}. Verdict: ${formatVerdict(comparison.verdict)}.`,
     url: `${BASE_URL}/compare/${comparison.slug}`,
     ...(comparison.category ? { category: comparison.category.name } : {}),
     offers,
-    aggregateRating:
-      comparison.totalVotes >= 5
-        ? {
-            "@type": "AggregateRating",
-            ratingCount: comparison.totalVotes,
-            ratingValue: verdictToRating(comparison.verdict),
-            bestRating: 5,
-            worstRating: 1,
-          }
-        : undefined,
+    // Deliberately no aggregateRating. Votes here express equivalence to
+    // another product, not a star rating of this one; publishing them as
+    // AggregateRating would misrepresent them in search results.
   };
+}
+
+/**
+ * Body for a <script type="application/ld+json"> element. JSON.stringify
+ * leaves "<" alone, so a submitted product name containing "</script>" would
+ * end the element and run the rest as markup. "<" is the same character
+ * to any JSON parser, and the HTML tokenizer never sees a tag in it.
+ */
+export function serializeJsonLd(data: object): string {
+  return JSON.stringify(data).replace(/</g, "\\u003c");
 }
 
 function formatVerdict(verdict: string): string {
@@ -144,17 +172,71 @@ function formatVerdict(verdict: string): string {
   }
 }
 
-function verdictToRating(verdict: string): number {
-  switch (verdict) {
-    case "SAME_QUALITY":
-      return 5;
-    case "CLOSE_ENOUGH":
-      return 4;
-    case "MIXED":
-      return 3;
-    case "NOT_WORTH_IT":
-      return 2;
-    default:
-      return 3;
-  }
+interface HubForSeo {
+  slug: string;
+  name: string;
+  brand: string;
+}
+
+interface AlternativeForSeo {
+  slug: string;
+  brand: string;
+  productName: string;
+  savings: number | null;
+}
+
+export function getHubMetadata(
+  hub: HubForSeo,
+  alternatives: ReadonlyArray<AlternativeForSeo>
+): Metadata {
+  const display = brandedName(hub.brand, hub.name);
+  const storeBrands = [...new Set(alternatives.map((a) => a.brand))];
+  const named =
+    storeBrands.length > 3
+      ? `${storeBrands.slice(0, 3).join(", ")} & more`
+      : storeBrands.join(", ");
+  const title = named
+    ? `Is store-brand ${display} worth it? ${named} | GenericOrNot`
+    : `Is store-brand ${display} worth it? | GenericOrNot`;
+
+  const savings = alternatives.map((a) => a.savings).filter((s): s is number => s !== null);
+  const best = savings.length ? Math.max(...savings) : null;
+  const n = alternatives.length;
+  const description =
+    n === 0
+      ? `Know a store-brand alternative to ${display}? Add it and tell shoppers whether it's worth it.`
+      : `${n} store-brand alternative${n === 1 ? "" : "s"} to ${display}${
+          best !== null && best > 0 ? `, saving up to ${best}%` : ""
+        }. See which ones shoppers say are worth it.`;
+
+  const url = `${BASE_URL}/item/${hub.slug}`;
+
+  return {
+    title,
+    description,
+    openGraph: { title, description, url, type: "website", siteName: "GenericOrNot" },
+    twitter: { card: "summary", title, description },
+    alternates: { canonical: url },
+  };
+}
+
+/** An ItemList of alternatives. Never an aggregateRating — see CLAUDE.md. */
+export function getHubJsonLd(
+  hub: HubForSeo,
+  alternatives: ReadonlyArray<AlternativeForSeo>
+): object {
+  const display = brandedName(hub.brand, hub.name);
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: `Store-brand alternatives to ${display}`,
+    url: `${BASE_URL}/item/${hub.slug}`,
+    numberOfItems: alternatives.length,
+    itemListElement: alternatives.map((a, i) => ({
+      "@type": "ListItem",
+      position: i + 1,
+      url: `${BASE_URL}/compare/${a.slug}`,
+      name: brandedName(a.brand, a.productName),
+    })),
+  };
 }

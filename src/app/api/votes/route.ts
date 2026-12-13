@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { computeVerdict } from "@/lib/verdict";
 import { voteLimiter } from "@/lib/rate-limit";
+import { requireActiveUser } from "@/lib/active-user";
 
 const VALID_VOTE_VALUES = ["SAME_QUALITY", "CLOSE_ENOUGH", "NOT_WORTH_IT"] as const;
 type VoteValue = (typeof VALID_VOTE_VALUES)[number];
+
+// A hub lists every store-brand alternative; this bounds one lookup.
+const MAX_BATCH = 50;
 
 export async function GET(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -16,6 +21,27 @@ export async function GET(req: NextRequest) {
   }
 
   const { searchParams } = req.nextUrl;
+
+  // Hub pages are ISR-cached and know nothing about the reader, so they ask
+  // for the reader's votes on every row in one request.
+  const batch = searchParams.get("comparisonIds");
+  if (batch !== null) {
+    const ids = [...new Set(batch.split(",").map((id) => id.trim()).filter(Boolean))];
+    if (ids.length === 0 || ids.length > MAX_BATCH) {
+      return NextResponse.json(
+        { error: `comparisonIds must list 1 to ${MAX_BATCH} ids` },
+        { status: 400 }
+      );
+    }
+    const rows = await prisma.vote.findMany({
+      where: { userId: session.user.id, comparisonId: { in: ids } },
+      select: { comparisonId: true, value: true },
+    });
+    return NextResponse.json({
+      votes: Object.fromEntries(rows.map((r) => [r.comparisonId, r.value])),
+    });
+  }
+
   const comparisonId = searchParams.get("comparisonId");
 
   if (!comparisonId) {
@@ -30,34 +56,17 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireActiveUser();
+  if ("error" in auth) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
+  const userId = auth.user.id;
 
-  const rateLimit = voteLimiter.check(session.user.id);
+  const rateLimit = voteLimiter.check(userId);
   if (!rateLimit.success) {
     return NextResponse.json(
       { error: "Too many requests, please try again later" },
       { status: 429 }
-    );
-  }
-
-  // Account age check: must be older than 1 hour to vote
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { createdAt: true },
-  });
-  if (!user) {
-    return NextResponse.json({ error: "User not found" }, { status: 404 });
-  }
-  const accountAgeMs = Date.now() - new Date(user.createdAt).getTime();
-  const ONE_HOUR_MS = 60 * 60 * 1000;
-  if (accountAgeMs < ONE_HOUR_MS) {
-    return NextResponse.json(
-      { error: "New accounts must wait 1 hour before voting" },
-      { status: 403 }
     );
   }
 
@@ -87,6 +96,7 @@ export async function POST(req: NextRequest) {
 
   const comparison = await prisma.productComparison.findUnique({
     where: { id: comparisonId },
+    include: { brandItem: { select: { slug: true } } },
   });
 
   if (!comparison || comparison.status !== "APPROVED") {
@@ -94,8 +104,8 @@ export async function POST(req: NextRequest) {
   }
 
   const vote = await prisma.vote.upsert({
-    where: { userId_comparisonId: { userId: session.user.id, comparisonId } },
-    create: { userId: session.user.id, comparisonId, value: value as VoteValue },
+    where: { userId_comparisonId: { userId, comparisonId } },
+    create: { userId, comparisonId, value: value as VoteValue },
     update: { value: value as VoteValue },
   });
 
@@ -122,6 +132,12 @@ export async function POST(req: NextRequest) {
       totalVotes: result.totalVotes,
     },
   });
+
+  // Both pages are ISR-cached; drop them so the new tally shows.
+  revalidatePath(`/compare/${comparison.slug}`);
+  if (comparison.brandItem?.slug) {
+    revalidatePath(`/item/${comparison.brandItem.slug}`);
+  }
 
   return NextResponse.json({
     vote,

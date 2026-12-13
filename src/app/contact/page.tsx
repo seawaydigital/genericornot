@@ -24,13 +24,13 @@ export default function ContactPage() {
             <div className="text-2xl mb-3 opacity-40">&#9993;</div>
             <h2 className="text-gray-900 font-semibold text-sm">Email</h2>
             <p className="text-[#0d1b4a] text-sm mt-1">hello@genericornot.com</p>
-            <p className="text-gray-400 text-xs mt-2">General inquiries and feedback</p>
+            <p className="text-gray-500 text-xs mt-2">General inquiries and feedback</p>
           </a>
           <a href="https://github.com/seawaydigital/genericornot/issues" target="_blank" rel="noopener noreferrer" className="glass glass-hover rounded-2xl p-6 transition-all duration-200 block">
             <div className="text-2xl mb-3 opacity-40">&#128736;</div>
             <h2 className="text-gray-900 font-semibold text-sm">GitHub Issues</h2>
             <p className="text-[#0d1b4a] text-sm mt-1">Report bugs or request features</p>
-            <p className="text-gray-400 text-xs mt-2">For technical issues and feature requests</p>
+            <p className="text-gray-500 text-xs mt-2">For technical issues and feature requests</p>
           </a>
         </div>
 
@@ -48,9 +48,9 @@ export default function ContactPage() {
 
         <div className="gradient-divider" />
         <div className="flex flex-wrap gap-6 text-sm">
-          <Link href="/about" className="text-gray-400 hover:text-gray-600 transition-colors">About</Link>
-          <Link href="/privacy" className="text-gray-400 hover:text-gray-600 transition-colors">Privacy Policy</Link>
-          <Link href="/terms" className="text-gray-400 hover:text-gray-600 transition-colors">Terms of Service</Link>
+          <Link href="/about" className="text-gray-500 hover:text-gray-600 transition-colors">About</Link>
+          <Link href="/privacy" className="text-gray-500 hover:text-gray-600 transition-colors">Privacy Policy</Link>
+          <Link href="/terms" className="text-gray-500 hover:text-gray-600 transition-colors">Terms of Service</Link>
         </div>
       </div>
     </div>

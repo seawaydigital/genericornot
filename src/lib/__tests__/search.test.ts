@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prismaMock } from "@/test/mock-prisma";
+import { makeComparison } from "@/test/fixtures";
 import { searchComparisons } from "../search";
 
 const mockCategory = {
@@ -11,26 +12,28 @@ const mockCategory = {
 };
 
 const mockComparison = {
-  id: "comp-1",
-  slug: "store-cereal-vs-frosted-flakes",
-  genericProductName: "Store Cereal",
-  genericBrand: "Great Value",
-  genericStore: "Walmart",
-  genericPrice: 2.99,
-  genericImageUrl: null,
-  nameBrandProductName: "Frosted Flakes",
-  nameBrand: "Kellogg's",
-  nameBrandPrice: 4.99,
-  nameBrandImageUrl: null,
-  categoryId: "cat-1",
-  verdict: "SAME_QUALITY" as const,
-  confidenceScore: 80,
-  totalVotes: 40,
-  status: "APPROVED" as const,
-  rejectionReason: null,
-  submittedById: null,
-  createdAt: new Date("2026-01-01"),
-  updatedAt: new Date("2026-01-01"),
+  ...makeComparison({
+    id: "comp-1",
+    slug: "store-cereal-vs-frosted-flakes",
+    genericProductName: "Store Cereal",
+    genericBrand: "Great Value",
+    genericStore: "Walmart",
+    genericPrice: 2.99,
+    genericImageUrl: null,
+    nameBrandProductName: "Frosted Flakes",
+    nameBrand: "Kellogg's",
+    nameBrandPrice: 4.99,
+    nameBrandImageUrl: null,
+    categoryId: "cat-1",
+    verdict: "SAME_QUALITY",
+    confidenceScore: 80,
+    totalVotes: 40,
+    status: "APPROVED",
+    rejectionReason: null,
+    submittedById: null,
+    createdAt: new Date("2026-01-01"),
+    updatedAt: new Date("2026-01-01"),
+  }),
   category: mockCategory,
 };
 
@@ -69,10 +72,10 @@ describe("searchComparisons", () => {
     await searchComparisons("Store Cereal vs Frosted Flakes");
 
     const call = prismaMock.productComparison.findMany.mock.calls[0][0];
-    const orConditions = (call as any).where.OR;
+    const orConditions = (call as { where: { OR: Record<string, { contains: string }>[] } }).where.OR;
 
     // Should contain conditions for both "Store Cereal" and "Frosted Flakes"
-    const allContainValues = orConditions.map((c: any) => Object.values(c)[0]).map((v: any) => v.contains);
+    const allContainValues = orConditions.map((c) => Object.values(c)[0].contains);
     expect(allContainValues).toContain("Store Cereal");
     expect(allContainValues).toContain("Frosted Flakes");
   });
@@ -84,8 +87,8 @@ describe("searchComparisons", () => {
     await searchComparisons("ibuprofen vs. Advil");
 
     const call = prismaMock.productComparison.findMany.mock.calls[0][0];
-    const orConditions = (call as any).where.OR;
-    const allContainValues = orConditions.map((c: any) => Object.values(c)[0]).map((v: any) => v.contains);
+    const orConditions = (call as { where: { OR: Record<string, { contains: string }>[] } }).where.OR;
+    const allContainValues = orConditions.map((c) => Object.values(c)[0].contains);
     expect(allContainValues).toContain("ibuprofen");
     expect(allContainValues).toContain("Advil");
   });
@@ -147,5 +150,63 @@ describe("searchComparisons", () => {
         orderBy: { totalVotes: "desc" },
       })
     );
+  });
+
+  it("marks results that belong to an approved brand item hub", async () => {
+    prismaMock.productComparison.findMany.mockResolvedValue([
+      {
+        ...mockComparison,
+        brandItem: { slug: "kelloggs-frosted-flakes", name: "Frosted Flakes", brand: "Kellogg's", status: "APPROVED" },
+      },
+    ] as never);
+    prismaMock.productComparison.count.mockResolvedValue(1);
+
+    const result = await searchComparisons("cereal");
+
+    expect(result.results[0]).toMatchObject({
+      brandItemSlug: "kelloggs-frosted-flakes",
+      brandItemName: "Frosted Flakes",
+      brandItemBrand: "Kellogg's",
+    });
+  });
+
+  it("ignores a hub that is not approved", async () => {
+    prismaMock.productComparison.findMany.mockResolvedValue([
+      { ...mockComparison, brandItem: { slug: "x", name: "X", brand: "Y", status: "PENDING" } },
+    ] as never);
+    prismaMock.productComparison.count.mockResolvedValue(1);
+
+    const result = await searchComparisons("cereal");
+
+    expect(result.results[0].brandItemSlug).toBeNull();
+  });
+});
+
+// /api/search needs no sign-in and is never cached, so the query string goes
+// straight into the database's fuzzy matching on every request.
+describe("searchComparisons query length", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prismaMock.productComparison.findMany.mockResolvedValue([]);
+    prismaMock.productComparison.count.mockResolvedValue(0);
+  });
+
+  function searchedTerms(): string[] {
+    const where = prismaMock.productComparison.findMany.mock.calls[0][0]?.where as {
+      OR: Array<Record<string, { contains: string }>>;
+    };
+    return where.OR.flatMap((clause) => Object.values(clause).map((c) => c.contains));
+  }
+
+  it("searches at most the first 200 characters of a long query", async () => {
+    await searchComparisons("a".repeat(500));
+
+    expect(Math.max(...searchedTerms().map((t) => t.length))).toBe(200);
+  });
+
+  it("leaves a normal query untouched", async () => {
+    await searchComparisons("tylenol");
+
+    expect(searchedTerms()).toContain("tylenol");
   });
 });

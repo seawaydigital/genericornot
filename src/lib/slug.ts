@@ -1,14 +1,8 @@
 import { prisma } from "@/lib/db";
+import { slugify } from "./slugify";
+import { brandedName } from "./seo";
 
-export function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .substring(0, 80)
-    .replace(/^-|-$/g, "");
-}
+export { slugify };
 
 export async function generateUniqueSlug(
   genericName: string,
@@ -37,4 +31,19 @@ export async function generateUniqueSlug(
     }
     counter++;
   }
+}
+
+/** Slug for a brand item hub, e.g. "general-mills-cheerios". */
+export async function generateUniqueBrandItemSlug(brand: string, name: string): Promise<string> {
+  const base = slugify(brandedName(brand, name)) || "item";
+
+  let candidate = base;
+  let counter = 2;
+  while (
+    await prisma.brandItem.findFirst({ where: { slug: candidate }, select: { id: true } })
+  ) {
+    candidate = `${base}-${counter}`;
+    counter++;
+  }
+  return candidate;
 }

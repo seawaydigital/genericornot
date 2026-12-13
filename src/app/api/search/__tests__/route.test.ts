@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prismaMock } from "@/test/mock-prisma";
+import { makeComparison } from "@/test/fixtures";
 import { NextRequest } from "next/server";
 
 import { GET } from "../route";
@@ -15,26 +16,28 @@ const mockCategory = {
 };
 
 const mockComparison = {
-  id: "comp-1",
-  slug: "store-cereal-vs-frosted-flakes",
-  genericProductName: "Store Cereal",
-  genericBrand: "Great Value",
-  genericStore: "Walmart",
-  genericPrice: 2.99,
-  genericImageUrl: null,
-  nameBrandProductName: "Frosted Flakes",
-  nameBrand: "Kellogg's",
-  nameBrandPrice: 4.99,
-  nameBrandImageUrl: null,
-  categoryId: "cat-1",
-  verdict: "SAME_QUALITY" as const,
-  confidenceScore: 80,
-  totalVotes: 40,
-  status: "APPROVED" as const,
-  rejectionReason: null,
-  submittedById: null,
-  createdAt: new Date("2026-01-01"),
-  updatedAt: new Date("2026-01-01"),
+  ...makeComparison({
+    id: "comp-1",
+    slug: "store-cereal-vs-frosted-flakes",
+    genericProductName: "Store Cereal",
+    genericBrand: "Great Value",
+    genericStore: "Walmart",
+    genericPrice: 2.99,
+    genericImageUrl: null,
+    nameBrandProductName: "Frosted Flakes",
+    nameBrand: "Kellogg's",
+    nameBrandPrice: 4.99,
+    nameBrandImageUrl: null,
+    categoryId: "cat-1",
+    verdict: "SAME_QUALITY",
+    confidenceScore: 80,
+    totalVotes: 40,
+    status: "APPROVED",
+    rejectionReason: null,
+    submittedById: null,
+    createdAt: new Date("2026-01-01"),
+    updatedAt: new Date("2026-01-01"),
+  }),
   category: mockCategory,
 };
 

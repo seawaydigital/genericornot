@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
+import { makeComparison } from "@/test/fixtures";
 
 // Mock search utility so no DB connection is needed
 vi.mock("@/lib/search", () => ({
@@ -49,26 +50,25 @@ describe("SearchPage", () => {
     vi.mocked(searchComparisons).mockResolvedValueOnce({
       results: [
         {
-          id: "1",
-          slug: "ibuprofen-vs-advil",
-          genericProductName: "Ibuprofen",
-          genericBrand: "CVS",
-          genericStore: "CVS",
+          ...makeComparison({
+            id: "1",
+            slug: "ibuprofen-vs-advil",
+            genericProductName: "Ibuprofen",
+            genericBrand: "CVS",
+            genericStore: "CVS",
+            genericPrice: null,
+            nameBrandProductName: "Advil",
+            nameBrand: "Advil",
+            nameBrandPrice: null,
+            verdict: "SAME_QUALITY",
+            confidenceScore: 80,
+            totalVotes: 20,
+          }),
           genericPrice: null,
-          genericImageUrl: null,
-          nameBrandProductName: "Advil",
-          nameBrand: "Advil",
+          brandItemSlug: null,
+          brandItemName: null,
+          brandItemBrand: null,
           nameBrandPrice: null,
-          nameBrandImageUrl: null,
-          verdict: "SAME_QUALITY",
-          confidenceScore: 80,
-          totalVotes: 20,
-          categoryId: "cat-1",
-          status: "APPROVED",
-          rejectionReason: null,
-          submittedById: null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
           category: { id: "cat-1", name: "Medicine", slug: "medicine", icon: "💊", comparisonCount: 5 },
         },
       ],
@@ -80,5 +80,31 @@ describe("SearchPage", () => {
     const jsx = await SearchPage({ searchParams: Promise.resolve({ q: "ibuprofen" }) });
     render(jsx);
     expect(screen.getByText(/1 result for/i)).toBeInTheDocument();
+  });
+
+  it("collapses store brands of the same item into one hub card", async () => {
+    const { searchComparisons } = await import("@/lib/search");
+    const row = (id: string) => ({
+      ...makeComparison({ id, slug: `pair-${id}` }),
+      genericPrice: 2,
+      nameBrandPrice: 4,
+      category: { id: "cat-1", name: "Grocery", slug: "grocery", icon: "🛒", comparisonCount: 2 },
+      brandItemSlug: "kelloggs-frosted-flakes",
+      brandItemName: "Frosted Flakes",
+      brandItemBrand: "Kellogg's",
+    });
+    vi.mocked(searchComparisons).mockResolvedValueOnce({
+      results: [row("1"), row("2")],
+      total: 2,
+      page: 1,
+      totalPages: 1,
+    });
+
+    const { container } = render(
+      await SearchPage({ searchParams: Promise.resolve({ q: "frosted flakes" }) })
+    );
+
+    expect(container.querySelectorAll('a[href="/item/kelloggs-frosted-flakes"]')).toHaveLength(1);
+    expect(container.querySelector('a[href="/compare/pair-1"]')).toBeNull();
   });
 });

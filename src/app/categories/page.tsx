@@ -12,16 +12,24 @@ export const metadata: Metadata = {
 
 async function getCategories() {
   try {
+    // Live count of published comparisons — the stored comparisonCount is
+    // never decremented and outlives unpublishing. Empty categories are
+    // omitted rather than listed as dead ends.
     const rows = await prisma.category.findMany({
-      orderBy: { comparisonCount: "desc" },
+      include: {
+        _count: { select: { comparisons: { where: { status: "APPROVED" } } } },
+      },
     });
-    return rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      slug: r.slug,
-      icon: r.icon,
-      comparisonCount: r.comparisonCount,
-    }));
+    return rows
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        slug: r.slug,
+        icon: r.icon,
+        comparisonCount: r._count.comparisons,
+      }))
+      .filter((r) => r.comparisonCount > 0)
+      .sort((a, b) => b.comparisonCount - a.comparisonCount);
   } catch {
     return [];
   }

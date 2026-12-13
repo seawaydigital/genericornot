@@ -30,9 +30,23 @@ const comparisons = [
 ];
 
 describe("TrendingSection", () => {
-  it("renders the section heading as Popular Products", () => {
+  // These are ranked by strength of sourced evidence, not by traffic or votes.
+  // Calling them "popular" claims an audience the site does not yet have.
+  it("heads the section by evidence rather than by popularity", () => {
     render(<TrendingSection comparisons={comparisons} />);
-    expect(screen.getByRole("heading", { name: /popular products/i })).toBeInTheDocument();
+    const heading = screen.getByRole("heading", { level: 2 });
+    expect(heading.textContent ?? "").not.toMatch(/popular|trending/i);
+    expect(heading.textContent ?? "").toMatch(/verified/i);
+  });
+
+  it("says nothing is verified yet rather than inviting a submission", () => {
+    render(<TrendingSection comparisons={[]} />);
+    expect(screen.getByText(/nothing verified yet/i)).toBeInTheDocument();
+  });
+
+  it("offers to add an item from the empty state, in the navbar's words", () => {
+    render(<TrendingSection comparisons={[]} />);
+    expect(screen.getByRole("link", { name: /add an item/i })).toHaveAttribute("href", "/submit");
   });
 
   it("renders the View all link", () => {
@@ -66,8 +80,4 @@ describe("TrendingSection", () => {
     expect(links.length).toBe(6);
   });
 
-  it("handles empty comparisons array", () => {
-    render(<TrendingSection comparisons={[]} />);
-    expect(screen.getByText(/no comparisons yet/i)).toBeInTheDocument();
-  });
 });

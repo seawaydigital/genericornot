@@ -2,7 +2,7 @@ import { Skeleton, SkeletonCard, SkeletonCategoryCard } from "@/components/ui/Sk
 
 export default function HomeLoading() {
   return (
-    <main className="min-h-screen">
+    <div className="min-h-screen">
       {/* Hero skeleton */}
       <section className="py-24 sm:py-32 px-4 md:px-6 lg:px-8">
         <div className="mx-auto max-w-3xl text-center space-y-6">
@@ -39,6 +39,6 @@ export default function HomeLoading() {
           </div>
         </section>
       </div>
-    </main>
+    </div>
   );
 }

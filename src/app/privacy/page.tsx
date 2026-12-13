@@ -8,7 +8,7 @@ export default function PrivacyPage() {
       <div className="mx-auto max-w-2xl px-4 md:px-6 py-12 space-y-10">
         <header>
           <h1 className="text-3xl font-bold text-gray-900 tracking-tight">Privacy Policy</h1>
-          <p className="mt-2 text-gray-400 text-sm">Last updated: April 2026</p>
+          <p className="mt-2 text-gray-500 text-sm">Last updated: April 2026</p>
         </header>
 
         <section className="space-y-4">
@@ -59,7 +59,7 @@ export default function PrivacyPage() {
         </section>
 
         <div className="gradient-divider" />
-        <p className="text-gray-400 text-xs">Questions about this policy? <a href="/contact" className="text-[#0d1b4a] hover:text-[#1e3a7a] transition-colors">Contact us</a>.</p>
+        <p className="text-gray-500 text-xs">Questions about this policy? <a href="/contact" className="text-[#0d1b4a] hover:text-[#1e3a7a] transition-colors">Contact us</a>.</p>
       </div>
     </div>
   );

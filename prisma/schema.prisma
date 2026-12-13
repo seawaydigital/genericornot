@@ -45,6 +45,36 @@ enum EvidenceConfidence {
   UNVERIFIED
 }
 
+/// How we know whether the generic is actually the same as the brand.
+///
+/// This is the page's primary answer and is sourced, not voted on. Tiers are
+/// ordered by strength of evidence: a regulator's determination beats a
+/// formulation match, which beats a shared production line.
+///
+/// DECLARATION ORDER IS LOAD-BEARING. Postgres compares enums by the order
+/// their values are declared, so `orderBy: { equivalenceBasis: "asc" }` yields
+/// strongest-evidence-first. Reordering these values silently reorders the
+/// /top-rated listing. Add new tiers at the position matching their strength.
+///
+/// The stored value is a SORT KEY, not the displayed truth. For pharma the
+/// answer shown to a reader is always derived live from FdaDrug rows by
+/// resolveEquivalence(); this column is written by the page generator so that
+/// list queries have something to order by.
+enum EquivalenceBasis {
+  /// FDA rates the generic bioequivalent to the brand (Orange Book AB rating).
+  REGULATORY_BIOEQUIVALENT
+  /// Same active ingredient at the same strength and dosage form.
+  IDENTICAL_FORMULATION
+  /// Same measurable specification (e.g. both rated MERV 8).
+  SPEC_MATCH
+  /// Documented shared manufacturer or production facility.
+  SAME_MANUFACTURER
+  /// Sourced evidence that these are NOT equivalent products.
+  DIFFERS
+  /// Nothing sourced yet. No equivalence claim is displayed.
+  UNVERIFIED
+}
+
 model User {
   id        String   @id @default(uuid())
   username  String   @unique
@@ -52,11 +82,16 @@ model User {
   name      String
   image     String?
   role      UserRole @default(USER)
+  /// Set when an admin suspends the account. Write routes read it from the
+  /// database on every request: the 30-day session token cannot carry it.
+  bannedAt  DateTime?
   createdAt DateTime @default(now())
 
-  votes       Vote[]
-  evidence    Evidence[]
-  comparisons ProductComparison[] @relation("SubmittedBy")
+  votes         Vote[]
+  evidence      Evidence[]
+  outdatedFlags OutdatedFlag[]
+  comparisons   ProductComparison[] @relation("SubmittedBy")
+  brandItems  BrandItem[]         @relation("BrandItemSubmittedBy")
 
   accounts Account[]
   sessions Session[]
@@ -106,6 +141,56 @@ model Category {
   comparisonCount Int    @default(0)
 
   comparisons ProductComparison[]
+  brandItems  BrandItem[]
+}
+
+/// A name-brand product a shopper recognises ("General Mills Cheerios").
+/// Its store-brand alternatives are ProductComparison rows pointing here.
+/// Pharma comparisons never belong to a BrandItem.
+model BrandItem {
+  id            String           @id @default(uuid())
+  slug          String           @unique
+  name          String
+  brand         String
+  size          String?
+  categoryId    String
+  status        ComparisonStatus @default(PENDING)
+  submittedById String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  category     Category            @relation(fields: [categoryId], references: [id])
+  submittedBy  User?               @relation("BrandItemSubmittedBy", fields: [submittedById], references: [id])
+  alternatives ProductComparison[]
+
+  @@index([categoryId])
+  @@index([status])
+}
+
+model FdaDrug {
+  id               String    @id @default(uuid())
+  applNo           String
+  productNo        String
+  activeIngredient String
+  strength         String
+  dosageForm       String
+  route            String
+  teCode           String?
+  abRating         String?
+  rld              Boolean   @default(false)
+  applicant        String
+  tradeName        String?
+  marketingStatus  String
+  approvalDate     DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  // No relation to ProductComparison: comparisons resolve FdaDrug rows by
+  // normalised activeIngredient, matching many rows per comparison.
+
+  @@unique([applNo, productNo])
+  @@index([activeIngredient, strength])
+  @@index([tradeName])
 }
 
 model ProductComparison {
@@ -130,19 +215,64 @@ model ProductComparison {
   lastVerifiedAt       DateTime?
   flaggedOutdated      Boolean          @default(false)
   flagCount            Int              @default(0)
+
+  // Pharma identity (all nullable; non-pharma ignores).
+  // activeIngredient is the join key to FdaDrug: a comparison is a
+  // brand<->molecule pair, so it resolves MANY FdaDrug rows (every strength,
+  // form, and applicant), not one. That is why there is no FK here.
+  activeIngredient     String?
+  strength             String?
+  dosageForm           String?
+  route                String?
+  isPrescription       Boolean?
+
+  // Equivalence answer — the page's primary content.
+  // For pharma this is derived from FdaDrug rows at read time and this stored
+  // value is ignored; for everything else it is manually asserted here.
+  // Deriving rather than caching means the monthly FDA refresh needs no
+  // invalidation pass.
+  equivalenceBasis     EquivalenceBasis @default(UNVERIFIED)
+  equivalenceSource    String?
+  equivalenceSourceUrl String?
+  equivalenceCheckedAt DateTime?
+
+  // Shown where an AB rating alone is not the whole answer — narrow
+  // therapeutic index drugs, where substitution is clinically contested even
+  // between bioequivalent products.
+  clinicalCaution      String?
+
+  // Outbound affiliate URLs
+  goodRxUrl            String?
+  costPlusUrl          String?
+  amazonPharmacyUrl    String?
+
+  // Manually-curated savings range
+  typicalSavingsPctMin Int?
+  typicalSavingsPctMax Int?
+
+  // Freeform allergen/ingredient notes
+  allergenNotes        String?
+
+  // Grocery and household rows belong to a BrandItem hub; pharma rows do not.
+  brandItemId          String?
+
   searchVector         Unsupported("tsvector")?
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
 
-  category    Category   @relation(fields: [categoryId], references: [id])
-  submittedBy User?      @relation("SubmittedBy", fields: [submittedById], references: [id])
-  votes       Vote[]
-  evidence    Evidence[]
+  category      Category       @relation(fields: [categoryId], references: [id])
+  submittedBy   User?          @relation("SubmittedBy", fields: [submittedById], references: [id])
+  votes         Vote[]
+  evidence      Evidence[]
+  outdatedFlags OutdatedFlag[]
+  brandItem     BrandItem?     @relation(fields: [brandItemId], references: [id])
 
   @@index([status])
   @@index([categoryId])
   @@index([verdict])
   @@index([totalVotes(sort: Desc)])
+  @@index([activeIngredient])
+  @@index([brandItemId])
 }
 
 model Vote {
@@ -156,6 +286,22 @@ model Vote {
   comparison ProductComparison @relation(fields: [comparisonId], references: [id], onDelete: Cascade)
 
   @@unique([userId, comparisonId])
+}
+
+/// One row per person per comparison, so the "outdated" threshold counts
+/// people rather than clicks. ProductComparison.flagCount is the sortable
+/// copy of this table's count and is rewritten from it on every flag.
+model OutdatedFlag {
+  id           String   @id @default(uuid())
+  userId       String
+  comparisonId String
+  createdAt    DateTime @default(now())
+
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comparison ProductComparison @relation(fields: [comparisonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, comparisonId])
+  @@index([comparisonId])
 }
 
 model Evidence {

@@ -13,9 +13,19 @@ export function VoteBreakdown({
 }: VoteBreakdownProps) {
   const total = totalVotes || 0;
 
-  const sameQualityPct = total > 0 ? Math.round((sameQuality / total) * 100) : 0;
-  const closeEnoughPct = total > 0 ? Math.round((closeEnough / total) * 100) : 0;
-  const notWorthItPct = total > 0 ? Math.round((notWorthIt / total) * 100) : 0;
+  // No reports means no distribution. Showing 0%/0%/0% would read as a measured
+  // result rather than an absence of data.
+  if (total === 0) {
+    return (
+      <p className="text-xs text-gray-400 text-center">
+        No ratings yet — be the first.
+      </p>
+    );
+  }
+
+  const sameQualityPct = Math.round((sameQuality / total) * 100);
+  const closeEnoughPct = Math.round((closeEnough / total) * 100);
+  const notWorthItPct = Math.round((notWorthIt / total) * 100);
 
   return (
     <div className="space-y-3">
@@ -49,15 +59,15 @@ export function VoteBreakdown({
       <div className="grid grid-cols-3 gap-1 text-xs text-center">
         <div>
           <p className="text-emerald-700 font-semibold">{sameQualityPct}%</p>
-          <p className="text-gray-400 mt-0.5">Same Quality</p>
+          <p className="text-gray-500 mt-0.5">Worked the same</p>
         </div>
         <div>
           <p className="text-amber-700 font-semibold">{closeEnoughPct}%</p>
-          <p className="text-gray-400 mt-0.5">Close Enough</p>
+          <p className="text-gray-500 mt-0.5">Close enough</p>
         </div>
         <div>
           <p className="text-red-700 font-semibold">{notWorthItPct}%</p>
-          <p className="text-gray-400 mt-0.5">Not Worth It</p>
+          <p className="text-gray-500 mt-0.5">Noticed a difference</p>
         </div>
       </div>
     </div>

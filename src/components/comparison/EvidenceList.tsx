@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { resolveEvidenceConfidence } from "@/lib/evidence";
 
 interface EvidenceUser {
   username: string;
@@ -40,11 +41,11 @@ const evidenceTypeConfig: Record<string, { label: string; color: string }> = {
   },
   OTHER: {
     label: "Other",
-    color: "bg-gray-100 text-gray-500",
+    color: "bg-gray-100 text-gray-700",
   },
 };
 
-const fallbackType = { label: "Evidence", color: "bg-gray-100 text-gray-500" };
+const fallbackType = { label: "Evidence", color: "bg-gray-100 text-gray-700" };
 
 const confidenceConfig: Record<string, { label: string; color: string }> = {
   CONFIRMED: {
@@ -57,7 +58,7 @@ const confidenceConfig: Record<string, { label: string; color: string }> = {
   },
   UNVERIFIED: {
     label: "Unverified",
-    color: "bg-gray-100 text-gray-500",
+    color: "bg-gray-100 text-gray-700",
   },
 };
 
@@ -73,7 +74,7 @@ export function EvidenceList({ evidence }: EvidenceListProps) {
     return (
       <div className="glass rounded-2xl p-6">
         <h2 className="text-gray-900 font-semibold text-base mb-3">Evidence</h2>
-        <p className="text-gray-400 text-sm">No evidence submitted yet.</p>
+        <p className="text-gray-500 text-sm">No evidence submitted yet.</p>
       </div>
     );
   }
@@ -85,12 +86,17 @@ export function EvidenceList({ evidence }: EvidenceListProps) {
     <div className="glass rounded-2xl p-6">
       <h2 className="text-gray-900 font-semibold text-base mb-4">
         Evidence{" "}
-        <span className="text-gray-400 font-normal text-sm">({evidence.length})</span>
+        <span className="text-gray-500 font-normal text-sm">({evidence.length})</span>
       </h2>
       <div className="flex flex-col gap-4">
         {visible.map((entry) => {
           const typeConfig = evidenceTypeConfig[entry.type] ?? fallbackType;
-          const confKey = entry.confidence ?? "UNVERIFIED";
+          // Derived, not read straight off the row: a confirmed badge requires
+          // a citation the reader can actually follow.
+          const confKey = resolveEvidenceConfidence({
+            confidence: entry.confidence ?? null,
+            url: entry.url ?? null,
+          });
           const conf = confidenceConfig[confKey] ?? confidenceConfig.UNVERIFIED;
           return (
             <div key={entry.id} className="border-b border-gray-100 last:border-0 pb-4 last:pb-0">
@@ -105,18 +111,19 @@ export function EvidenceList({ evidence }: EvidenceListProps) {
                 >
                   {conf.label}
                 </span>
-                <span className="text-gray-400 text-xs">
+                <span className="text-gray-500 text-xs">
                   by{" "}
                   <span className="text-gray-500 font-medium">{entry.user.username}</span>
                 </span>
-                <span className="text-gray-300 text-xs">{formatDate(entry.createdAt)}</span>
+                <span className="text-gray-500 text-xs">{formatDate(entry.createdAt)}</span>
               </div>
               <p className="text-gray-600 text-sm leading-relaxed">{entry.content}</p>
               {entry.url && (
                 <a
                   href={entry.url}
                   target="_blank"
-                  rel="noopener noreferrer"
+                  // Contributor-supplied: not the site's endorsement.
+                  rel="nofollow ugc noopener noreferrer"
                   className="inline-block mt-2 text-[#0d1b4a] hover:text-[#1e3a7a] text-xs transition-colors"
                 >
                   View source &rarr;

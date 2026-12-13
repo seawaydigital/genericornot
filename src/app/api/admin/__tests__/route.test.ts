@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prismaMock } from "@/test/mock-prisma";
+import { makeBrandItem, makeComparison, makeUser } from "@/test/fixtures";
 import { NextRequest } from "next/server";
 
 vi.mock("next-auth", () => ({
@@ -10,13 +11,23 @@ vi.mock("@/lib/auth", () => ({
   authOptions: {},
 }));
 
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+import { revalidatePath } from "next/cache";
+
 import { getServerSession } from "next-auth";
 const mockGetServerSession = vi.mocked(getServerSession);
 
 import { GET, POST } from "../route";
 
-const makeGetRequest = () =>
-  new NextRequest("http://localhost/api/admin", { method: "GET" });
+// requireAdmin reads the role from the database, not from the session token,
+// so each session below needs a matching account row.
+function mockAccounts() {
+  prismaMock.user.findUnique.mockImplementation((async (args: { where: { id?: string } }) => {
+    if (args.where.id === "admin-1") return makeUser({ id: "admin-1", role: "ADMIN" });
+    if (args.where.id === "user-1") return makeUser({ id: "user-1", role: "USER" });
+    return null;
+  }) as never);
+}
 
 const makePostRequest = (body: unknown) =>
   new NextRequest("http://localhost/api/admin", {
@@ -68,26 +79,28 @@ const mockSubmittedBy = {
 };
 
 const mockPendingComparison = {
-  id: "comp-1",
-  slug: "generic-cereal-vs-frosted-flakes",
-  genericProductName: "Generic Cereal",
-  genericBrand: "Store Brand",
-  genericStore: "Walmart",
-  genericPrice: 2.99,
-  genericImageUrl: null,
-  nameBrandProductName: "Frosted Flakes",
-  nameBrand: "Kellogg's",
-  nameBrandPrice: 4.99,
-  nameBrandImageUrl: null,
-  categoryId: "cat-1",
-  verdict: "PENDING" as const,
-  confidenceScore: 0,
-  totalVotes: 0,
-  status: "PENDING" as const,
-  rejectionReason: null,
-  submittedById: "user-2",
-  createdAt: new Date("2026-04-01"),
-  updatedAt: new Date("2026-04-01"),
+  ...makeComparison({
+    id: "comp-1",
+    slug: "generic-cereal-vs-frosted-flakes",
+    genericProductName: "Generic Cereal",
+    genericBrand: "Store Brand",
+    genericStore: "Walmart",
+    genericPrice: 2.99,
+    genericImageUrl: null,
+    nameBrandProductName: "Frosted Flakes",
+    nameBrand: "Kellogg's",
+    nameBrandPrice: 4.99,
+    nameBrandImageUrl: null,
+    categoryId: "cat-1",
+    verdict: "PENDING",
+    confidenceScore: 0,
+    totalVotes: 0,
+    status: "PENDING",
+    rejectionReason: null,
+    submittedById: "user-2",
+    createdAt: new Date("2026-04-01"),
+    updatedAt: new Date("2026-04-01"),
+  }),
   submittedBy: mockSubmittedBy,
   category: mockCategory,
 };
@@ -95,6 +108,7 @@ const mockPendingComparison = {
 describe("GET /api/admin", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAccounts();
   });
 
   it("returns pending submissions for admin user", async () => {
@@ -103,8 +117,7 @@ describe("GET /api/admin", () => {
       mockPendingComparison,
     ]);
 
-    const req = makeGetRequest();
-    const res = await GET(req);
+        const res = await GET();
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -127,8 +140,7 @@ describe("GET /api/admin", () => {
   it("returns 403 for non-admin user", async () => {
     mockGetServerSession.mockResolvedValue(mockUserSession);
 
-    const req = makeGetRequest();
-    const res = await GET(req);
+        const res = await GET();
     const body = await res.json();
 
     expect(res.status).toBe(403);
@@ -139,8 +151,7 @@ describe("GET /api/admin", () => {
   it("returns 401 for unauthenticated request", async () => {
     mockGetServerSession.mockResolvedValue(null);
 
-    const req = makeGetRequest();
-    const res = await GET(req);
+        const res = await GET();
     const body = await res.json();
 
     expect(res.status).toBe(401);
@@ -152,6 +163,7 @@ describe("GET /api/admin", () => {
 describe("POST /api/admin", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAccounts();
   });
 
   it("approves a submission and increments category comparison count", async () => {
@@ -288,5 +300,73 @@ describe("POST /api/admin", () => {
 
     expect(res.status).toBe(403);
     expect(body.error).toBeDefined();
+  });
+});
+
+describe("admin review of brand items", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetServerSession.mockResolvedValue(mockAdminSession);
+    mockAccounts();
+  });
+
+  it("lists pending brand items alongside pending comparisons", async () => {
+    prismaMock.productComparison.findMany.mockResolvedValue([] as never);
+    prismaMock.brandItem.findMany.mockResolvedValue([makeBrandItem({ status: "PENDING" })] as never);
+
+    const body = await (await GET()).json();
+
+    expect(body.brandItems).toHaveLength(1);
+    expect(prismaMock.brandItem.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { status: "PENDING" } })
+    );
+  });
+
+  it("approves a brand item and refreshes its hub", async () => {
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem({ status: "PENDING" }) as never);
+    prismaMock.brandItem.update.mockResolvedValue(makeBrandItem() as never);
+
+    const res = await POST(makePostRequest({ action: "approve", brandItemId: "bi-1" }));
+
+    expect(res.status).toBe(200);
+    expect(prismaMock.brandItem.update).toHaveBeenCalledWith({
+      where: { id: "bi-1" },
+      data: { status: "APPROVED" },
+    });
+    expect(vi.mocked(revalidatePath)).toHaveBeenCalledWith("/item/general-mills-cheerios");
+  });
+
+  it("rejecting a brand item rejects its pending store brands", async () => {
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem({ status: "PENDING" }) as never);
+    prismaMock.brandItem.update.mockResolvedValue(makeBrandItem({ status: "REJECTED" }) as never);
+
+    await POST(makePostRequest({ action: "reject", brandItemId: "bi-1", reason: "Duplicate" }));
+
+    expect(prismaMock.productComparison.updateMany).toHaveBeenCalledWith({
+      where: { brandItemId: "bi-1", status: "PENDING" },
+      data: { status: "REJECTED", rejectionReason: "Duplicate" },
+    });
+  });
+
+  it("approving a store brand also approves its pending hub", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      makeComparison({ id: "comp-1", status: "PENDING", brandItemId: "bi-1" }) as never
+    );
+    prismaMock.productComparison.update.mockResolvedValue(makeComparison() as never);
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem({ status: "PENDING" }) as never);
+
+    await POST(makePostRequest({ action: "approve", comparisonId: "comp-1" }));
+
+    expect(prismaMock.brandItem.update).toHaveBeenCalledWith({
+      where: { id: "bi-1" },
+      data: { status: "APPROVED" },
+    });
+    expect(vi.mocked(revalidatePath)).toHaveBeenCalledWith("/item/general-mills-cheerios");
+  });
+
+  it("returns 404 for an unknown brand item", async () => {
+    prismaMock.brandItem.findUnique.mockResolvedValue(null);
+    const res = await POST(makePostRequest({ action: "approve", brandItemId: "nope" }));
+    expect(res.status).toBe(404);
   });
 });

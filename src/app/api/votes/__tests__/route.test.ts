@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { prismaMock } from "@/test/mock-prisma";
+import { prismaMock, asMock } from "@/test/mock-prisma";
+import { makeComparison, makeUser } from "@/test/fixtures";
 import { NextRequest } from "next/server";
 
 vi.mock("next-auth", () => ({
@@ -15,6 +16,13 @@ vi.mock("@/lib/rate-limit", () => ({
   submissionLimiter: { check: vi.fn(() => ({ success: true, remaining: 4, resetAt: new Date() })) },
   evidenceLimiter: { check: vi.fn(() => ({ success: true, remaining: 9, resetAt: new Date() })) },
 }));
+
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+}));
+
+import { revalidatePath } from "next/cache";
+const mockRevalidatePath = vi.mocked(revalidatePath);
 
 import { getServerSession } from "next-auth";
 const mockGetServerSession = vi.mocked(getServerSession);
@@ -45,26 +53,28 @@ const mockSession = {
 };
 
 const mockApprovedComparison = {
-  id: "comp-1",
-  slug: "generic-cereal-vs-frosted-flakes",
-  genericProductName: "Generic Cereal",
-  genericBrand: "Store Brand",
-  genericStore: "Walmart",
-  genericPrice: 2.99,
-  genericImageUrl: null,
-  nameBrandProductName: "Frosted Flakes",
-  nameBrand: "Kellogg's",
-  nameBrandPrice: 4.99,
-  nameBrandImageUrl: null,
-  categoryId: "cat-1",
-  verdict: "PENDING" as const,
-  confidenceScore: 0,
-  totalVotes: 0,
-  status: "APPROVED" as const,
-  rejectionReason: null,
-  submittedById: "user-2",
-  createdAt: new Date("2026-04-01"),
-  updatedAt: new Date("2026-04-01"),
+  ...makeComparison({
+    id: "comp-1",
+    slug: "generic-cereal-vs-frosted-flakes",
+    genericProductName: "Generic Cereal",
+    genericBrand: "Store Brand",
+    genericStore: "Walmart",
+    genericPrice: 2.99,
+    genericImageUrl: null,
+    nameBrandProductName: "Frosted Flakes",
+    nameBrand: "Kellogg's",
+    nameBrandPrice: 4.99,
+    nameBrandImageUrl: null,
+    categoryId: "cat-1",
+    verdict: "PENDING",
+    confidenceScore: 0,
+    totalVotes: 0,
+    status: "APPROVED",
+    rejectionReason: null,
+    submittedById: "user-2",
+    createdAt: new Date("2026-04-01"),
+    updatedAt: new Date("2026-04-01"),
+  }),
 };
 
 const mockVote = {
@@ -76,12 +86,26 @@ const mockVote = {
   updatedAt: new Date("2026-04-05"),
 };
 
-const mockOldUser = {
+const mockOldUser = makeUser({
   id: "user-1",
   createdAt: new Date("2025-01-01"), // well over 1 hour old
-};
+});
 
 describe("POST /api/votes", () => {
+  // The comparison page is served from the ISR cache; a fresh vote must
+  // invalidate it or the reader's own vote vanishes on reload.
+  it("revalidates the comparison page after a vote", async () => {
+    mockGetServerSession.mockResolvedValue(mockSession);
+    prismaMock.productComparison.findUnique.mockResolvedValue(mockApprovedComparison);
+    prismaMock.vote.upsert.mockResolvedValue(mockVote);
+    asMock(prismaMock.vote.groupBy).mockResolvedValue([] as never);
+    prismaMock.productComparison.update.mockResolvedValue(mockApprovedComparison);
+
+    await POST(makePostRequest({ comparisonId: "comp-1", value: "SAME_QUALITY" }));
+
+    expect(mockRevalidatePath).toHaveBeenCalledWith(`/compare/${mockApprovedComparison.slug}`);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     // Default: user exists and is old enough to vote
@@ -97,6 +121,19 @@ describe("POST /api/votes", () => {
 
     expect(res.status).toBe(401);
     expect(body.error).toBeDefined();
+  });
+
+  // A suspension has to bite immediately, not when the 30-day token expires.
+  it("rejects a suspended account", async () => {
+    mockGetServerSession.mockResolvedValue(mockSession);
+    prismaMock.user.findUnique.mockResolvedValue(
+      makeUser({ id: "user-1", createdAt: new Date("2025-01-01"), bannedAt: new Date("2026-10-20") })
+    );
+
+    const res = await POST(makePostRequest({ comparisonId: "comp-1", value: "SAME_QUALITY" }));
+
+    expect(res.status).toBe(403);
+    expect(prismaMock.vote.upsert).not.toHaveBeenCalled();
   });
 
   it("returns 400 for missing comparisonId", async () => {
@@ -163,7 +200,7 @@ describe("POST /api/votes", () => {
     mockGetServerSession.mockResolvedValue(mockSession);
     prismaMock.productComparison.findUnique.mockResolvedValue(mockApprovedComparison);
     prismaMock.vote.upsert.mockResolvedValue(mockVote);
-    prismaMock.vote.groupBy.mockResolvedValue([
+    asMock(prismaMock.vote.groupBy).mockResolvedValue([
       { value: "SAME_QUALITY", _count: 3 },
       { value: "CLOSE_ENOUGH", _count: 1 },
       { value: "NOT_WORTH_IT", _count: 1 },
@@ -198,7 +235,7 @@ describe("POST /api/votes", () => {
     mockGetServerSession.mockResolvedValue(mockSession);
     prismaMock.productComparison.findUnique.mockResolvedValue(mockApprovedComparison);
     prismaMock.vote.upsert.mockResolvedValue({ ...mockVote, value: "NOT_WORTH_IT" as const });
-    prismaMock.vote.groupBy.mockResolvedValue([
+    asMock(prismaMock.vote.groupBy).mockResolvedValue([
       { value: "SAME_QUALITY", _count: 2 },
       { value: "NOT_WORTH_IT", _count: 5 },
     ] as never);
@@ -225,6 +262,36 @@ describe("POST /api/votes", () => {
         }),
       })
     );
+  });
+
+  // The hour-long wait stopped every first-time visitor from voting in the
+  // session they signed up in. Rate limiting still applies.
+  it("lets a brand-new account vote", async () => {
+    mockGetServerSession.mockResolvedValue(mockSession);
+    prismaMock.user.findUnique.mockResolvedValue({ id: "user-1", createdAt: new Date() } as never);
+    prismaMock.productComparison.findUnique.mockResolvedValue(mockApprovedComparison);
+    prismaMock.vote.upsert.mockResolvedValue(mockVote);
+    asMock(prismaMock.vote.groupBy).mockResolvedValue([] as never);
+    prismaMock.productComparison.update.mockResolvedValue(mockApprovedComparison);
+
+    const res = await POST(makePostRequest({ comparisonId: "comp-1", value: "SAME_QUALITY" }));
+
+    expect(res.status).toBe(200);
+  });
+
+  it("revalidates the brand item hub when the comparison belongs to one", async () => {
+    mockGetServerSession.mockResolvedValue(mockSession);
+    prismaMock.productComparison.findUnique.mockResolvedValue({
+      ...mockApprovedComparison,
+      brandItem: { slug: "general-mills-cheerios" },
+    } as never);
+    prismaMock.vote.upsert.mockResolvedValue(mockVote);
+    asMock(prismaMock.vote.groupBy).mockResolvedValue([] as never);
+    prismaMock.productComparison.update.mockResolvedValue(mockApprovedComparison);
+
+    await POST(makePostRequest({ comparisonId: "comp-1", value: "SAME_QUALITY" }));
+
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/item/general-mills-cheerios");
   });
 });
 
@@ -283,5 +350,42 @@ describe("GET /api/votes", () => {
 
     expect(res.status).toBe(200);
     expect(body.vote).toBeNull();
+  });
+});
+
+describe("GET /api/votes?comparisonIds=", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const batch = (ids: string) =>
+    new NextRequest(`http://localhost/api/votes?comparisonIds=${ids}`, { method: "GET" });
+
+  it("returns 401 when not authenticated", async () => {
+    mockGetServerSession.mockResolvedValue(null);
+    const res = await GET(batch("a,b"));
+    expect(res.status).toBe(401);
+  });
+
+  it("returns the reader's votes keyed by comparison, in one query", async () => {
+    mockGetServerSession.mockResolvedValue(mockSession);
+    prismaMock.vote.findMany.mockResolvedValue([
+      { comparisonId: "b", value: "CLOSE_ENOUGH" },
+    ] as never);
+
+    const res = await GET(batch("a,b,a"));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body).toEqual({ votes: { b: "CLOSE_ENOUGH" } });
+    expect(prismaMock.vote.findMany).toHaveBeenCalledWith({
+      where: { userId: "user-1", comparisonId: { in: ["a", "b"] } },
+      select: { comparisonId: true, value: true },
+    });
+  });
+
+  it("rejects an empty or oversized list", async () => {
+    mockGetServerSession.mockResolvedValue(mockSession);
+    expect((await GET(batch(""))).status).toBe(400);
+    const tooMany = Array.from({ length: 51 }, (_, i) => `id${i}`).join(",");
+    expect((await GET(batch(tooMany))).status).toBe(400);
   });
 });

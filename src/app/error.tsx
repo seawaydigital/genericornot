@@ -26,7 +26,7 @@ export default function Error({
             An unexpected error occurred while loading this page. Please try again.
           </p>
           {error.digest && (
-            <p className="mt-3 text-gray-300 text-xs font-mono">
+            <p className="mt-3 text-gray-500 text-xs font-mono">
               ref: {error.digest}
             </p>
           )}

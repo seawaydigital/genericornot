@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useSession } from "next-auth/react";
+import { LIMITS } from "@/lib/limits";
 
 type EvidenceType =
   | "MANUFACTURER_INFO"
@@ -101,19 +102,19 @@ export function EvidenceForm({ comparisonId, onEvidenceAdded }: EvidenceFormProp
 
         <div>
           <label htmlFor="evidence-title" className="block text-gray-600 text-sm font-medium mb-1.5">Title</label>
-          <input id="evidence-title" type="text" required value={title} onChange={(e) => setTitle(e.target.value)} className={inputClasses} placeholder="Brief description of evidence" />
+          <input id="evidence-title" type="text" maxLength={LIMITS.evidenceTitle} required value={title} onChange={(e) => setTitle(e.target.value)} className={inputClasses} placeholder="Brief description of evidence" />
         </div>
 
         <div>
           <label htmlFor="evidence-content" className="block text-gray-600 text-sm font-medium mb-1.5">Content</label>
-          <textarea id="evidence-content" required rows={4} value={content} onChange={(e) => setContent(e.target.value)} className={`${inputClasses} resize-vertical`} placeholder="Describe your evidence in detail..." />
+          <textarea id="evidence-content" maxLength={LIMITS.evidenceContent} required rows={4} value={content} onChange={(e) => setContent(e.target.value)} className={`${inputClasses} resize-vertical`} placeholder="Describe your evidence in detail..." />
         </div>
 
         <div>
           <label htmlFor="evidence-url" className="block text-gray-600 text-sm font-medium mb-1.5">
-            URL <span className="text-gray-400 font-normal">(optional)</span>
+            URL <span className="text-gray-500 font-normal">(optional)</span>
           </label>
-          <input id="evidence-url" type="url" value={url} onChange={(e) => setUrl(e.target.value)} className={inputClasses} placeholder="Link to source, video, etc." />
+          <input id="evidence-url" type="url" maxLength={LIMITS.url} value={url} onChange={(e) => setUrl(e.target.value)} className={inputClasses} placeholder="Link to source, video, etc." />
         </div>
 
         {successMessage && <p className="text-emerald-700 text-sm font-medium">{successMessage}</p>}

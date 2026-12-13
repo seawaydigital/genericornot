@@ -44,3 +44,6 @@ export const submissionLimiter = new RateLimiter(5, 60 * 60 * 1000);
 
 // 10 evidence submissions per hour per user
 export const evidenceLimiter = new RateLimiter(10, 60 * 60 * 1000);
+
+// 20 outdated-flags per hour per user
+export const flagLimiter = new RateLimiter(20, 60 * 60 * 1000);
