@@ -47,6 +47,7 @@ describe("AdminPage", () => {
     mockGetServerSession.mockResolvedValue(makeSession({ id: "admin-1", role: "ADMIN" }));
     prismaMock.user.findUnique.mockResolvedValue(makeUser({ id: "admin-1", role: "ADMIN" }));
     prismaMock.productComparison.findMany.mockResolvedValue([]);
+    prismaMock.brandItem.findMany.mockResolvedValue([]);
     prismaMock.evidence.findMany.mockResolvedValue([evidenceRow] as never);
     prismaMock.user.findMany.mockResolvedValue([]);
   });

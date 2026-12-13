@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prismaMock } from "@/test/mock-prisma";
-import { makeComparison, makeUser } from "@/test/fixtures";
+import { makeBrandItem, makeComparison, makeUser } from "@/test/fixtures";
 import { NextRequest } from "next/server";
 
 vi.mock("next-auth", () => ({
@@ -10,6 +10,9 @@ vi.mock("next-auth", () => ({
 vi.mock("@/lib/auth", () => ({
   authOptions: {},
 }));
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+import { revalidatePath } from "next/cache";
 
 import { getServerSession } from "next-auth";
 const mockGetServerSession = vi.mocked(getServerSession);
@@ -297,5 +300,73 @@ describe("POST /api/admin", () => {
 
     expect(res.status).toBe(403);
     expect(body.error).toBeDefined();
+  });
+});
+
+describe("admin review of brand items", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetServerSession.mockResolvedValue(mockAdminSession);
+    mockAccounts();
+  });
+
+  it("lists pending brand items alongside pending comparisons", async () => {
+    prismaMock.productComparison.findMany.mockResolvedValue([] as never);
+    prismaMock.brandItem.findMany.mockResolvedValue([makeBrandItem({ status: "PENDING" })] as never);
+
+    const body = await (await GET()).json();
+
+    expect(body.brandItems).toHaveLength(1);
+    expect(prismaMock.brandItem.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { status: "PENDING" } })
+    );
+  });
+
+  it("approves a brand item and refreshes its hub", async () => {
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem({ status: "PENDING" }) as never);
+    prismaMock.brandItem.update.mockResolvedValue(makeBrandItem() as never);
+
+    const res = await POST(makePostRequest({ action: "approve", brandItemId: "bi-1" }));
+
+    expect(res.status).toBe(200);
+    expect(prismaMock.brandItem.update).toHaveBeenCalledWith({
+      where: { id: "bi-1" },
+      data: { status: "APPROVED" },
+    });
+    expect(vi.mocked(revalidatePath)).toHaveBeenCalledWith("/item/general-mills-cheerios");
+  });
+
+  it("rejecting a brand item rejects its pending store brands", async () => {
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem({ status: "PENDING" }) as never);
+    prismaMock.brandItem.update.mockResolvedValue(makeBrandItem({ status: "REJECTED" }) as never);
+
+    await POST(makePostRequest({ action: "reject", brandItemId: "bi-1", reason: "Duplicate" }));
+
+    expect(prismaMock.productComparison.updateMany).toHaveBeenCalledWith({
+      where: { brandItemId: "bi-1", status: "PENDING" },
+      data: { status: "REJECTED", rejectionReason: "Duplicate" },
+    });
+  });
+
+  it("approving a store brand also approves its pending hub", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      makeComparison({ id: "comp-1", status: "PENDING", brandItemId: "bi-1" }) as never
+    );
+    prismaMock.productComparison.update.mockResolvedValue(makeComparison() as never);
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem({ status: "PENDING" }) as never);
+
+    await POST(makePostRequest({ action: "approve", comparisonId: "comp-1" }));
+
+    expect(prismaMock.brandItem.update).toHaveBeenCalledWith({
+      where: { id: "bi-1" },
+      data: { status: "APPROVED" },
+    });
+    expect(vi.mocked(revalidatePath)).toHaveBeenCalledWith("/item/general-mills-cheerios");
+  });
+
+  it("returns 404 for an unknown brand item", async () => {
+    prismaMock.brandItem.findUnique.mockResolvedValue(null);
+    const res = await POST(makePostRequest({ action: "approve", brandItemId: "nope" }));
+    expect(res.status).toBe(404);
   });
 });

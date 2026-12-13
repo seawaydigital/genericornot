@@ -167,4 +167,50 @@ describe("SubmissionQueue", () => {
       })
     );
   });
+
+  it("lists new brand items and approves them by brandItemId", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ brandItem: { id: "bi-1" } }) })
+    );
+    render(
+      <SubmissionQueue
+        initialComparisons={[]}
+        initialBrandItems={[
+          {
+            id: "bi-1",
+            name: "Cheerios",
+            brand: "General Mills",
+            size: "18 oz",
+            createdAt: "2026-10-01T00:00:00.000Z",
+            category: { name: "Grocery", icon: "🛒" },
+            submittedBy: { name: "Alice", username: "alice-1" },
+          },
+        ]}
+      />
+    );
+
+    expect(screen.getByText("General Mills Cheerios")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /approve/i }));
+
+    await waitFor(() => expect(screen.queryByText("General Mills Cheerios")).not.toBeInTheDocument());
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+      "/api/admin",
+      expect.objectContaining({ body: JSON.stringify({ action: "approve", brandItemId: "bi-1" }) })
+    );
+  });
+
+  it("names the brand item a store brand belongs to", () => {
+    render(
+      <SubmissionQueue
+        initialComparisons={[
+          {
+            ...MOCK_COMPARISONS[0],
+            brandItem: { id: "bi-1", name: "Advil", brand: "Advil", status: "APPROVED" },
+          },
+        ]}
+      />
+    );
+    expect(screen.getByText(/for: advil/i)).toBeInTheDocument();
+  });
 });
