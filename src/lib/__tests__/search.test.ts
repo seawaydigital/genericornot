@@ -151,6 +151,35 @@ describe("searchComparisons", () => {
       })
     );
   });
+
+  it("marks results that belong to an approved brand item hub", async () => {
+    prismaMock.productComparison.findMany.mockResolvedValue([
+      {
+        ...mockComparison,
+        brandItem: { slug: "kelloggs-frosted-flakes", name: "Frosted Flakes", brand: "Kellogg's", status: "APPROVED" },
+      },
+    ] as never);
+    prismaMock.productComparison.count.mockResolvedValue(1);
+
+    const result = await searchComparisons("cereal");
+
+    expect(result.results[0]).toMatchObject({
+      brandItemSlug: "kelloggs-frosted-flakes",
+      brandItemName: "Frosted Flakes",
+      brandItemBrand: "Kellogg's",
+    });
+  });
+
+  it("ignores a hub that is not approved", async () => {
+    prismaMock.productComparison.findMany.mockResolvedValue([
+      { ...mockComparison, brandItem: { slug: "x", name: "X", brand: "Y", status: "PENDING" } },
+    ] as never);
+    prismaMock.productComparison.count.mockResolvedValue(1);
+
+    const result = await searchComparisons("cereal");
+
+    expect(result.results[0].brandItemSlug).toBeNull();
+  });
 });
 
 // /api/search needs no sign-in and is never cached, so the query string goes

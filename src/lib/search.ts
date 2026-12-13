@@ -67,6 +67,9 @@ async function searchWithVector(
     categoryId: string;
     categoryName: string | null;
     categoryIcon: string | null;
+    brandItemSlug: string | null;
+    brandItemName: string | null;
+    brandItemBrand: string | null;
     rank: number;
   }>>(
     `SELECT
@@ -75,6 +78,7 @@ async function searchWithVector(
       pc."nameBrandProductName", pc."nameBrand", pc."nameBrandPrice",
       pc.verdict, pc."confidenceScore", pc."totalVotes", pc."categoryId",
       c.name as "categoryName", c.icon as "categoryIcon",
+      bi.slug as "brandItemSlug", bi.name as "brandItemName", bi.brand as "brandItemBrand",
       (
         ts_rank(pc."searchVector", to_tsquery('english', $1)) * 2 +
         GREATEST(
@@ -86,6 +90,7 @@ async function searchWithVector(
       ) as rank
     FROM "ProductComparison" pc
     LEFT JOIN "Category" c ON pc."categoryId" = c.id
+    LEFT JOIN "BrandItem" bi ON pc."brandItemId" = bi.id AND bi.status = 'APPROVED'
     WHERE pc.status = 'APPROVED'
       AND (
         pc."searchVector" @@ to_tsquery('english', $1)
@@ -154,7 +159,10 @@ async function searchWithContains(searchTerms: string[], page: number, limit: nu
   const [comparisons, total] = await Promise.all([
     prisma.productComparison.findMany({
       where,
-      include: { category: true },
+      include: {
+        category: true,
+        brandItem: { select: { slug: true, name: true, brand: true, status: true } },
+      },
       orderBy: { totalVotes: "desc" },
       skip: (page - 1) * limit,
       take: limit,
@@ -163,7 +171,18 @@ async function searchWithContains(searchTerms: string[], page: number, limit: nu
   ]);
 
   return {
-    results: comparisons,
+    results: comparisons.map(({ brandItem, ...c }) => {
+      // Only an approved hub is a destination; otherwise show the pair.
+      const hub = brandItem?.status === "APPROVED" ? brandItem : null;
+      return {
+        ...c,
+        genericPrice: c.genericPrice != null ? Number(c.genericPrice) : null,
+        nameBrandPrice: c.nameBrandPrice != null ? Number(c.nameBrandPrice) : null,
+        brandItemSlug: hub?.slug ?? null,
+        brandItemName: hub?.name ?? null,
+        brandItemBrand: hub?.brand ?? null,
+      };
+    }),
     total,
     page,
     totalPages: Math.ceil(total / limit),
