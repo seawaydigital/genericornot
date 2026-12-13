@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { computeSavings, computeVerdict, tallyVotes } from "@/lib/verdict";
 import { resolveEquivalence } from "@/lib/equivalence";
-import { getComparisonMetadata, getComparisonJsonLd, serializeJsonLd } from "@/lib/seo";
+import { brandedName, getComparisonMetadata, getComparisonJsonLd, serializeJsonLd } from "@/lib/seo";
 import { EquivalenceSignal } from "@/components/comparison/EquivalenceSignal";
 import { ClinicalCaution, MedicalDisclaimer } from "@/components/comparison/ClinicalCaution";
 import { BrandHero } from "@/components/comparison/BrandHero";
@@ -33,6 +33,7 @@ const getComparison = cache(async function getComparison(slug: string) {
       where: { slug },
       include: {
         category: true,
+        brandItem: { select: { slug: true, name: true, brand: true, status: true } },
         evidence: {
           include: { user: { select: { username: true } } },
           orderBy: { createdAt: "desc" },
@@ -117,7 +118,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     comparison.activeIngredient !== null ||
     comparison.equivalenceBasis !== "UNVERIFIED";
 
-  if (!hasSourcedAnswer) {
+  // Grocery has no sourced answer to give, but five real ratings are one.
+  const hasCommunityAnswer = live.totalVotes >= 5;
+
+  if (!hasSourcedAnswer && !hasCommunityAnswer) {
     return { ...metadata, robots: { index: false, follow: true } };
   }
 
@@ -148,6 +152,8 @@ export default async function ComparisonPage({ params }: PageProps) {
   const fdaDrugs = await getFdaDrugs(comparison.activeIngredient);
   const equivalence = resolveEquivalence(comparison, fdaDrugs);
   const isPharma = comparison.activeIngredient !== null;
+  const hub = comparison.brandItem?.status === "APPROVED" ? comparison.brandItem : null;
+  const hubName = hub ? brandedName(hub.brand, hub.name) : null;
 
   const evidence = comparison.evidence.map((e) => ({
     id: e.id,
@@ -198,6 +204,18 @@ export default async function ComparisonPage({ params }: PageProps) {
                 </li>
               </>
             )}
+            {hub && (
+              <>
+                <li aria-hidden="true" className="text-gray-300">
+                  /
+                </li>
+                <li>
+                  <Link href={`/item/${hub.slug}`} className="transition-colors hover:text-gray-900">
+                    {hubName}
+                  </Link>
+                </li>
+              </>
+            )}
             <li aria-hidden="true" className="text-gray-300">
               /
             </li>
@@ -207,12 +225,25 @@ export default async function ComparisonPage({ params }: PageProps) {
           </ol>
         </nav>
 
+        {hub && (
+          <p className="mb-6">
+            <Link
+              href={`/item/${hub.slug}`}
+              className="text-sm font-medium text-[#0d1b4a] hover:underline"
+            >
+              &larr; All {hubName} store brands
+            </Link>
+          </p>
+        )}
+
         {/* 2-column layout on desktop */}
         <div className="lg:grid lg:grid-cols-3 lg:gap-8">
           {/* Main content */}
           <div className="lg:col-span-2 space-y-8">
             {/* The answer — sourced, and available without any votes */}
-            <EquivalenceSignal result={equivalence} />
+            {(isPharma || equivalence.basis !== "UNVERIFIED") && (
+              <EquivalenceSignal result={equivalence} />
+            )}
 
             <ClinicalCaution caution={equivalence.caution} />
 
@@ -254,6 +285,7 @@ export default async function ComparisonPage({ params }: PageProps) {
             <div className="glass rounded-2xl p-6 space-y-5 lg:sticky lg:top-20">
               <VoteButtons
                 comparisonId={comparison.id}
+                variant={isPharma ? "pharma" : "grocery"}
                 initialVoteCounts={voteCounts}
               />
               <VoteBreakdown

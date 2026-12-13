@@ -14,6 +14,8 @@ vi.mock("next-auth/react", () => ({
 
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
 
+vi.mock("@/lib/navigate", () => ({ navigateTo: vi.fn() }));
+
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -152,14 +154,45 @@ describe("ComparisonPage equivalence answer", () => {
     expect(container.textContent).not.toMatch(/not medical advice/i);
   });
 
-  it("renders a non-pharma comparison without claiming an answer", async () => {
+  // Grocery's answer is the community's. Leading a grocery page with "we
+  // haven't verified this" undersells it; the banner stays for pharma.
+  it("does not lead a grocery page with a 'not verified' banner", async () => {
     prismaMock.productComparison.findUnique.mockResolvedValue(
       comparisonWithStaleCounter() as never
     );
 
     const { container } = await renderPage();
 
-    expect(container.textContent).toMatch(/haven't verified/i);
+    expect(container.textContent).not.toMatch(/haven't verified/i);
+  });
+
+  it("links a grocery alternative back to its brand item hub", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      comparisonWithStaleCounter({
+        brandItem: {
+          slug: "bumble-bee-chunk-light-tuna",
+          name: "Chunk Light Tuna",
+          brand: "Bumble Bee",
+          status: "APPROVED",
+        },
+      }) as never
+    );
+
+    const { container } = await renderPage();
+    const hubLinks = [...container.querySelectorAll('a[href="/item/bumble-bee-chunk-light-tuna"]')];
+
+    expect(hubLinks.length).toBeGreaterThan(0);
+    expect(container.textContent).toMatch(/all bumble bee chunk light tuna store brands/i);
+  });
+
+  it("asks grocery shoppers whether the store brand is worth it", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      comparisonWithStaleCounter() as never
+    );
+
+    const { container } = await renderPage();
+
+    expect(container.textContent).toMatch(/is the store brand worth it/i);
   });
 
   it("looks up FDA rows by active ingredient, not by a foreign key", async () => {
@@ -251,6 +284,24 @@ describe("ComparisonPage vote integrity", () => {
     const meta = await generateMetadata({
       params: Promise.resolve({ slug: "kirkland-tuna-vs-bumble-bee-tuna" }),
     });
+
+    expect(meta.robots).toBeUndefined();
+  });
+
+  it("allows indexing a grocery page once five real votes back it", async () => {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      comparisonWithStaleCounter({
+        votes: [
+          { value: "SAME_QUALITY" },
+          { value: "SAME_QUALITY" },
+          { value: "SAME_QUALITY" },
+          { value: "CLOSE_ENOUGH" },
+          { value: "NOT_WORTH_IT" },
+        ],
+      }) as never
+    );
+
+    const meta = await generateMetadata({ params: Promise.resolve({ slug: "x" }) });
 
     expect(meta.robots).toBeUndefined();
   });
