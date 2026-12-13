@@ -47,7 +47,7 @@ describe("VoteBreakdown", () => {
         totalVotes={0}
       />
     );
-    expect(screen.getByText(/no reports yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/no ratings yet/i)).toBeInTheDocument();
     expect(screen.queryAllByText("0%")).toHaveLength(0);
   });
 

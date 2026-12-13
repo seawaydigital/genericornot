@@ -197,7 +197,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
                   ? "No comparisons in this category match that verdict yet."
                   : "This category does not have any comparisons yet."
               }
-              action={{ label: "Submit a comparison", href: "/submit" }}
+              action={{ label: "Add an item", href: "/submit" }}
             />
             {verdict && (
               <p className="text-gray-500 text-sm mt-3 text-center">

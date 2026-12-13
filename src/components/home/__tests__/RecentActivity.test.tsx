@@ -67,4 +67,9 @@ describe("RecentActivity", () => {
     render(<RecentActivity evidence={[]} comparisons={[]} />);
     expect(screen.getByText(/no activity yet/i)).toBeInTheDocument();
   });
+
+  it("offers to add an item from the empty state, in the navbar's words", () => {
+    render(<RecentActivity evidence={[]} comparisons={[]} />);
+    expect(screen.getByRole("link", { name: /add an item/i })).toHaveAttribute("href", "/submit");
+  });
 });

@@ -60,7 +60,7 @@ export function RecentActivity({ evidence, comparisons }: RecentActivityProps) {
             icon="📝"
             title="No activity yet"
             description="New comparisons and evidence from the community appear here."
-            action={{ label: "Contribute", href: "/submit" }}
+            action={{ label: "Add an item", href: "/submit" }}
           />
         </div>
       ) : (

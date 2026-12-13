@@ -46,7 +46,7 @@ export function TrendingSection({
           icon="🔍"
           title="Nothing verified yet"
           description="Comparisons appear here once their equivalence is backed by a source."
-          action={{ label: "Submit a comparison", href: "/submit" }}
+          action={{ label: "Add an item", href: "/submit" }}
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

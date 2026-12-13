@@ -44,6 +44,11 @@ describe("TrendingSection", () => {
     expect(screen.getByText(/nothing verified yet/i)).toBeInTheDocument();
   });
 
+  it("offers to add an item from the empty state, in the navbar's words", () => {
+    render(<TrendingSection comparisons={[]} />);
+    expect(screen.getByRole("link", { name: /add an item/i })).toHaveAttribute("href", "/submit");
+  });
+
   it("renders the View all link", () => {
     render(<TrendingSection comparisons={comparisons} />);
     const link = screen.getByRole("link", { name: /view all/i });

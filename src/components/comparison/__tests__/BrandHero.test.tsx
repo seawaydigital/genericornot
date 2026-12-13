@@ -67,9 +67,9 @@ describe("BrandHero", () => {
     expect(screen.getByText("47")).toBeInTheDocument();
   });
 
-  it("says no reports yet rather than showing a zero count", () => {
+  it("says no ratings yet rather than showing a zero count", () => {
     render(<BrandHero {...baseProps} totalVotes={0} />);
-    expect(screen.getByText(/no reports yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/no ratings yet/i)).toBeInTheDocument();
   });
 
   it("renders the category icon", () => {

@@ -65,7 +65,7 @@ export function BrandHero({
               </div>
             ) : (
               <p className="text-sm text-gray-500">
-                No reports yet — be the first to share your experience.
+                No ratings yet — be the first.
               </p>
             )}
           </div>

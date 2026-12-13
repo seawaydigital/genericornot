@@ -61,7 +61,7 @@ export default async function NewPage() {
               icon="📦"
               title="No comparisons yet"
               description="Once the community adds comparisons, they will show up here."
-              action={{ label: "Submit a comparison", href: "/submit" }}
+              action={{ label: "Add an item", href: "/submit" }}
             />
           </div>
         ) : (

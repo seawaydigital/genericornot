@@ -18,7 +18,7 @@ export function VoteBreakdown({
   if (total === 0) {
     return (
       <p className="text-xs text-gray-400 text-center">
-        No reports yet — be the first to share your experience.
+        No ratings yet — be the first.
       </p>
     );
   }
