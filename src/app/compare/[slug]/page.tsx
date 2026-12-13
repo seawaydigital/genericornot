@@ -21,6 +21,13 @@ import { EvidenceForm } from "@/components/comparison/EvidenceForm";
 // loaded client-side by VoteButtons for that reason.
 export const revalidate = 60;
 
+// A dynamic segment without generateStaticParams renders on every request and
+// ignores `revalidate`. Returning no paths prerenders nothing at build time (no
+// database reads) and caches each page on its first visit.
+export async function generateStaticParams(): Promise<{ slug: string }[]> {
+  return [];
+}
+
 interface PageProps {
   params: Promise<{ slug: string }>;
 }

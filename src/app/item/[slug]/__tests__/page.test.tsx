@@ -102,3 +102,14 @@ describe("BrandItemPage", () => {
     expect(screen.getByText(/no store brands listed yet/i)).toBeInTheDocument();
   });
 });
+
+describe("BrandItemPage build-time params", () => {
+  // Without generateStaticParams a dynamic segment renders on every request
+  // and `revalidate` is ignored. An empty list prerenders nothing at build
+  // time (no database reads) and caches each page on its first visit.
+  it("declares generateStaticParams with no prerendered paths, so the page is cached", async () => {
+    const pageModule = await import("../page");
+    expect(typeof pageModule.generateStaticParams).toBe("function");
+    await expect(pageModule.generateStaticParams()).resolves.toEqual([]);
+  });
+});

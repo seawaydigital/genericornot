@@ -12,6 +12,13 @@ import { HubAlternatives } from "@/components/hub/HubAlternatives";
 // opts the route out of ISR. Readers' own votes load client-side.
 export const revalidate = 60;
 
+// A dynamic segment without generateStaticParams renders on every request and
+// ignores `revalidate`. Returning no paths prerenders nothing at build time (no
+// database reads) and caches each page on its first visit.
+export async function generateStaticParams(): Promise<{ slug: string }[]> {
+  return [];
+}
+
 interface PageProps {
   params: Promise<{ slug: string }>;
 }

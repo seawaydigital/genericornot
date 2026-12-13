@@ -10,6 +10,13 @@ import Link from "next/link";
 
 export const revalidate = 300;
 
+// A dynamic segment without generateStaticParams renders on every request and
+// ignores `revalidate`. Returning no paths prerenders nothing at build time (no
+// database reads) and caches each page on its first visit.
+export async function generateStaticParams(): Promise<{ slug: string }[]> {
+  return [];
+}
+
 const PAGE_SIZE = 12;
 
 interface PageProps {
