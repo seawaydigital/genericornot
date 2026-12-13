@@ -263,6 +263,36 @@ describe("POST /api/votes", () => {
       })
     );
   });
+
+  // The hour-long wait stopped every first-time visitor from voting in the
+  // session they signed up in. Rate limiting still applies.
+  it("lets a brand-new account vote", async () => {
+    mockGetServerSession.mockResolvedValue(mockSession);
+    prismaMock.user.findUnique.mockResolvedValue({ id: "user-1", createdAt: new Date() } as never);
+    prismaMock.productComparison.findUnique.mockResolvedValue(mockApprovedComparison);
+    prismaMock.vote.upsert.mockResolvedValue(mockVote);
+    asMock(prismaMock.vote.groupBy).mockResolvedValue([] as never);
+    prismaMock.productComparison.update.mockResolvedValue(mockApprovedComparison);
+
+    const res = await POST(makePostRequest({ comparisonId: "comp-1", value: "SAME_QUALITY" }));
+
+    expect(res.status).toBe(200);
+  });
+
+  it("revalidates the brand item hub when the comparison belongs to one", async () => {
+    mockGetServerSession.mockResolvedValue(mockSession);
+    prismaMock.productComparison.findUnique.mockResolvedValue({
+      ...mockApprovedComparison,
+      brandItem: { slug: "general-mills-cheerios" },
+    } as never);
+    prismaMock.vote.upsert.mockResolvedValue(mockVote);
+    asMock(prismaMock.vote.groupBy).mockResolvedValue([] as never);
+    prismaMock.productComparison.update.mockResolvedValue(mockApprovedComparison);
+
+    await POST(makePostRequest({ comparisonId: "comp-1", value: "SAME_QUALITY" }));
+
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/item/general-mills-cheerios");
+  });
 });
 
 describe("GET /api/votes", () => {
@@ -320,5 +350,42 @@ describe("GET /api/votes", () => {
 
     expect(res.status).toBe(200);
     expect(body.vote).toBeNull();
+  });
+});
+
+describe("GET /api/votes?comparisonIds=", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const batch = (ids: string) =>
+    new NextRequest(`http://localhost/api/votes?comparisonIds=${ids}`, { method: "GET" });
+
+  it("returns 401 when not authenticated", async () => {
+    mockGetServerSession.mockResolvedValue(null);
+    const res = await GET(batch("a,b"));
+    expect(res.status).toBe(401);
+  });
+
+  it("returns the reader's votes keyed by comparison, in one query", async () => {
+    mockGetServerSession.mockResolvedValue(mockSession);
+    prismaMock.vote.findMany.mockResolvedValue([
+      { comparisonId: "b", value: "CLOSE_ENOUGH" },
+    ] as never);
+
+    const res = await GET(batch("a,b,a"));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body).toEqual({ votes: { b: "CLOSE_ENOUGH" } });
+    expect(prismaMock.vote.findMany).toHaveBeenCalledWith({
+      where: { userId: "user-1", comparisonId: { in: ["a", "b"] } },
+      select: { comparisonId: true, value: true },
+    });
+  });
+
+  it("rejects an empty or oversized list", async () => {
+    mockGetServerSession.mockResolvedValue(mockSession);
+    expect((await GET(batch(""))).status).toBe(400);
+    const tooMany = Array.from({ length: 51 }, (_, i) => `id${i}`).join(",");
+    expect((await GET(batch(tooMany))).status).toBe(400);
   });
 });

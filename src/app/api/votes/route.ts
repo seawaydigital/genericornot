@@ -10,6 +10,9 @@ import { requireActiveUser } from "@/lib/active-user";
 const VALID_VOTE_VALUES = ["SAME_QUALITY", "CLOSE_ENOUGH", "NOT_WORTH_IT"] as const;
 type VoteValue = (typeof VALID_VOTE_VALUES)[number];
 
+// A hub lists every store-brand alternative; this bounds one lookup.
+const MAX_BATCH = 50;
+
 export async function GET(req: NextRequest) {
   const session = await getServerSession(authOptions);
 
@@ -18,6 +21,27 @@ export async function GET(req: NextRequest) {
   }
 
   const { searchParams } = req.nextUrl;
+
+  // Hub pages are ISR-cached and know nothing about the reader, so they ask
+  // for the reader's votes on every row in one request.
+  const batch = searchParams.get("comparisonIds");
+  if (batch !== null) {
+    const ids = [...new Set(batch.split(",").map((id) => id.trim()).filter(Boolean))];
+    if (ids.length === 0 || ids.length > MAX_BATCH) {
+      return NextResponse.json(
+        { error: `comparisonIds must list 1 to ${MAX_BATCH} ids` },
+        { status: 400 }
+      );
+    }
+    const rows = await prisma.vote.findMany({
+      where: { userId: session.user.id, comparisonId: { in: ids } },
+      select: { comparisonId: true, value: true },
+    });
+    return NextResponse.json({
+      votes: Object.fromEntries(rows.map((r) => [r.comparisonId, r.value])),
+    });
+  }
+
   const comparisonId = searchParams.get("comparisonId");
 
   if (!comparisonId) {
@@ -43,16 +67,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { error: "Too many requests, please try again later" },
       { status: 429 }
-    );
-  }
-
-  // Account age check: must be older than 1 hour to vote
-  const accountAgeMs = Date.now() - new Date(auth.user.createdAt).getTime();
-  const ONE_HOUR_MS = 60 * 60 * 1000;
-  if (accountAgeMs < ONE_HOUR_MS) {
-    return NextResponse.json(
-      { error: "New accounts must wait 1 hour before voting" },
-      { status: 403 }
     );
   }
 
@@ -82,6 +96,7 @@ export async function POST(req: NextRequest) {
 
   const comparison = await prisma.productComparison.findUnique({
     where: { id: comparisonId },
+    include: { brandItem: { select: { slug: true } } },
   });
 
   if (!comparison || comparison.status !== "APPROVED") {
@@ -118,8 +133,11 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  // The comparison page is ISR-cached; drop it so the new tally shows.
+  // Both pages are ISR-cached; drop them so the new tally shows.
   revalidatePath(`/compare/${comparison.slug}`);
+  if (comparison.brandItem?.slug) {
+    revalidatePath(`/item/${comparison.brandItem.slug}`);
+  }
 
   return NextResponse.json({
     vote,
