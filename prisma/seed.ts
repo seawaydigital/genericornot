@@ -1,6 +1,8 @@
 import "dotenv/config";
 import { PrismaClient, ComparisonStatus, EvidenceType, EvidenceConfidence, UserRole } from "@prisma/client";
 import { PrismaNeon } from "@prisma/adapter-neon";
+import { planBrandItems } from "../src/lib/brand-items";
+import { PHARMA_CATEGORY_SLUGS } from "../src/lib/integrity";
 import { checkSeedTarget } from "./seed-guard";
 
 const adapter = new PrismaNeon({ connectionString: process.env.DATABASE_URL! });
@@ -28,6 +30,7 @@ async function main() {
   await prisma.evidence.deleteMany();
   await prisma.vote.deleteMany();
   await prisma.productComparison.deleteMany();
+  await prisma.brandItem.deleteMany();
   await prisma.category.deleteMany();
   await prisma.account.deleteMany();
   await prisma.session.deleteMany();
@@ -1509,6 +1512,49 @@ async function main() {
   }
 
   console.log(`Created ${allComparisons.length} product comparisons.`);
+
+  // ─── Brand item hubs ─────────────────────────────────────────────────────
+  // The same planner the production backfill uses, so local data matches.
+
+  const categorySlugById = new Map(
+    [grocery, health, cleaning, baby, personalCare, petSupplies, electronics, homeGarden].map(
+      (c) => [c.id, c.slug]
+    )
+  );
+  const seededPairs = await prisma.productComparison.findMany({
+    select: {
+      id: true,
+      status: true,
+      nameBrand: true,
+      nameBrandProductName: true,
+      categoryId: true,
+      brandItemId: true,
+    },
+  });
+  const hubPlan = planBrandItems(
+    seededPairs.map((p) => ({ ...p, category: { slug: categorySlugById.get(p.categoryId) ?? "" } })),
+    { excludeCategorySlugs: PHARMA_CATEGORY_SLUGS }
+  );
+  for (const planned of hubPlan.items) {
+    const hub = await prisma.brandItem.create({
+      data: {
+        slug: planned.slug,
+        name: planned.name,
+        brand: planned.brand,
+        categoryId: planned.categoryId,
+        status: planned.status,
+        submittedById: admin.id,
+      },
+    });
+    await prisma.productComparison.updateMany({
+      where: { id: { in: planned.comparisonIds } },
+      data: { brandItemId: hub.id },
+    });
+  }
+  console.log(`Created ${hubPlan.items.length} brand item hubs.`);
+  if (hubPlan.nearDuplicates.length) {
+    console.log("Near-duplicate brand item keys (not merged):", hubPlan.nearDuplicates);
+  }
 
   // ─── Evidence entries ────────────────────────────────────────────────────
 
