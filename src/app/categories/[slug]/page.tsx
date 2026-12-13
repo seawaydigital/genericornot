@@ -4,6 +4,8 @@ import { prisma } from "@/lib/db";
 import { CategoryFilter } from "@/components/category/CategoryFilter";
 import { ProductCard } from "@/components/comparison/ProductCard";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { BrandItemCard } from "@/components/hub/BrandItemCard";
+import { getHubCards } from "@/lib/hub-queries";
 import Link from "next/link";
 
 export const revalidate = 300;
@@ -59,6 +61,8 @@ async function getComparisons(
     const where = {
       categoryId,
       status: "APPROVED" as const,
+      // Grocery alternatives are listed through their hub card instead.
+      brandItemId: null,
       ...(verdict ? { verdict: verdict as "SAME_QUALITY" | "CLOSE_ENOUGH" | "NOT_WORTH_IT" | "MIXED" | "PENDING" } : {}),
     };
 
@@ -126,6 +130,8 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
     sort,
     page
   );
+  // Hubs are few per category, so they are not paginated: page 1 shows them all.
+  const hubs = page === 1 ? await getHubCards({ categoryId: category.id }, 120) : [];
 
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
@@ -167,8 +173,21 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
           Prices are community-reported and may vary by location.
         </p>
 
+        {hubs.length > 0 && (
+          <section aria-labelledby="brand-items-heading" className="mb-12">
+            <h2 id="brand-items-heading" className="mb-4 text-lg font-semibold text-gray-900">
+              Name-brand items
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {hubs.map((hub) => (
+                <BrandItemCard key={hub.slug} {...hub} />
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Comparisons grid */}
-        {comparisons.length === 0 ? (
+        {comparisons.length === 0 && hubs.length === 0 ? (
           <div className="py-8">
             <EmptyState
               icon="🔎"
@@ -193,7 +212,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
               </p>
             )}
           </div>
-        ) : (
+        ) : comparisons.length === 0 ? null : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {comparisons.map((comparison) => (
               <ProductCard
