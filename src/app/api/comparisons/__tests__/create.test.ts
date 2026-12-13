@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prismaMock } from "@/test/mock-prisma";
-import { makeComparison, makeSession, makeUser } from "@/test/fixtures";
+import { makeBrandItem, makeComparison, makeSession, makeUser } from "@/test/fixtures";
 import { NextRequest } from "next/server";
 
 vi.mock("next-auth", () => ({
@@ -16,6 +16,9 @@ vi.mock("@/lib/rate-limit", () => ({
   voteLimiter: { check: vi.fn(() => ({ success: true, remaining: 9, resetAt: new Date() })) },
   evidenceLimiter: { check: vi.fn(() => ({ success: true, remaining: 9, resetAt: new Date() })) },
 }));
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+import { revalidatePath } from "next/cache";
 
 import { getServerSession } from "next-auth";
 const mockGetServerSession = vi.mocked(getServerSession);
@@ -322,5 +325,148 @@ describe("POST /api/comparisons input limits", () => {
 
     expect(res.status).toBe(403);
     expect(prismaMock.productComparison.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/comparisons with a brand item", () => {
+  const user = { user: { id: "user-1", name: "T", email: "t@t.com", role: "USER", username: "t" }, expires: "2099-01-01" };
+  const admin = { ...user, user: { ...user.user, role: "ADMIN" } };
+  const body = {
+    brandItemId: "bi-1",
+    genericProductName: "Great Value Toasted Oats",
+    genericBrand: "Great Value",
+    genericStore: "Walmart",
+    genericPrice: 2.5,
+    // Ignored: the brand item decides these.
+    nameBrand: "Wrong",
+    nameBrandProductName: "Wrong",
+    categoryId: "wrong",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prismaMock.productComparison.findFirst.mockResolvedValue(null);
+    prismaMock.productComparison.create.mockResolvedValue(makeComparison({ id: "c-new" }) as never);
+    // requireActiveUser reads the account (and its role) from the database.
+    prismaMock.user.findUnique.mockResolvedValue(makeUser({ id: "user-1" }));
+  });
+
+  it("takes the name-brand fields from the brand item", async () => {
+    mockGetServerSession.mockResolvedValue(user);
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem() as never);
+
+    const res = await POST(makePostRequest(body));
+
+    expect(res.status).toBe(201);
+    expect(prismaMock.productComparison.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          brandItemId: "bi-1",
+          nameBrand: "General Mills",
+          nameBrandProductName: "General Mills Cheerios",
+          categoryId: "cat-1",
+          status: "PENDING",
+        }),
+      })
+    );
+  });
+
+  it("does not need name-brand fields when a brand item is given", async () => {
+    mockGetServerSession.mockResolvedValue(user);
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem() as never);
+    const minimal = {
+      brandItemId: body.brandItemId,
+      genericProductName: body.genericProductName,
+      genericBrand: body.genericBrand,
+      genericStore: body.genericStore,
+    };
+
+    expect((await POST(makePostRequest(minimal))).status).toBe(201);
+  });
+
+  it("hides someone else's pending brand item", async () => {
+    mockGetServerSession.mockResolvedValue(user);
+    prismaMock.brandItem.findUnique.mockResolvedValue(
+      makeBrandItem({ status: "PENDING", submittedById: "someone-else" }) as never
+    );
+
+    expect((await POST(makePostRequest(body))).status).toBe(404);
+  });
+
+  it("publishes an admin's store brand, approves its pending hub, and refreshes the hub", async () => {
+    mockGetServerSession.mockResolvedValue(admin);
+    prismaMock.user.findUnique.mockResolvedValue(makeUser({ id: "user-1", role: "ADMIN" }));
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem({ status: "PENDING" }) as never);
+
+    await POST(makePostRequest(body));
+
+    expect(prismaMock.productComparison.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "APPROVED" }) })
+    );
+    expect(prismaMock.brandItem.update).toHaveBeenCalledWith({
+      where: { id: "bi-1" },
+      data: { status: "APPROVED" },
+    });
+    expect(vi.mocked(revalidatePath)).toHaveBeenCalledWith("/item/general-mills-cheerios");
+  });
+
+  it("keeps the submitter's note as community evidence", async () => {
+    mockGetServerSession.mockResolvedValue(user);
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem() as never);
+
+    await POST(makePostRequest({ ...body, note: "  Tastes identical.  " }));
+
+    expect(prismaMock.evidence.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        comparisonId: "c-new",
+        userId: "user-1",
+        type: "OTHER",
+        content: "Tastes identical.",
+        confidence: "COMMUNITY",
+      }),
+    });
+  });
+  // The fast path trusts the database role, not a token minted up to 30 days ago.
+  it("keeps a store brand pending when the token says ADMIN but the account no longer is", async () => {
+    mockGetServerSession.mockResolvedValue(admin);
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem() as never);
+
+    await POST(makePostRequest(body));
+
+    expect(prismaMock.productComparison.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "PENDING" }) })
+    );
+    expect(prismaMock.brandItem.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects a suspended account", async () => {
+    mockGetServerSession.mockResolvedValue(user);
+    prismaMock.user.findUnique.mockResolvedValue(
+      makeUser({ id: "user-1", bannedAt: new Date("2026-10-20") })
+    );
+
+    expect((await POST(makePostRequest(body))).status).toBe(403);
+    expect(prismaMock.productComparison.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a note longer than evidence allows, rather than cutting it", async () => {
+    mockGetServerSession.mockResolvedValue(user);
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem() as never);
+
+    const res = await POST(makePostRequest({ ...body, note: "x".repeat(5001) }));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).errors).toHaveProperty("note");
+    expect(prismaMock.productComparison.create).not.toHaveBeenCalled();
+  });
+
+  it("still bounds the store-brand fields", async () => {
+    mockGetServerSession.mockResolvedValue(user);
+    prismaMock.brandItem.findUnique.mockResolvedValue(makeBrandItem() as never);
+
+    const res = await POST(makePostRequest({ ...body, genericProductName: "x".repeat(201) }));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).errors).toHaveProperty("genericProductName");
   });
 });
