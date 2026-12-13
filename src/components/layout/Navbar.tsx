@@ -10,8 +10,9 @@ const NAV_LINKS = [
   { label: "Categories", href: "/categories" },
   { label: "Top Rated", href: "/top-rated" },
   { label: "New", href: "/new" },
+  { label: "Pharmacy", href: "/categories/health-otc" },
   { label: "About", href: "/about" },
-  { label: "Contribute", href: "/submit" },
+  { label: "Add an item", href: "/submit" },
 ];
 
 export function Navbar() {

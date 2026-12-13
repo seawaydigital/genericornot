@@ -45,8 +45,9 @@ describe("Navbar", () => {
     ["Categories", "/categories"],
     ["Top Rated", "/top-rated"],
     ["New", "/new"],
+    ["Pharmacy", "/categories/health-otc"],
     ["About", "/about"],
-    ["Contribute", "/submit"],
+    ["Add an item", "/submit"],
   ])("links %s to %s", (label, href) => {
     render(<Navbar />);
     const link = screen.getAllByRole("link", { name: label })[0];
