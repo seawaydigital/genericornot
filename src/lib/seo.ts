@@ -172,3 +172,71 @@ function formatVerdict(verdict: string): string {
   }
 }
 
+interface HubForSeo {
+  slug: string;
+  name: string;
+  brand: string;
+}
+
+interface AlternativeForSeo {
+  slug: string;
+  brand: string;
+  productName: string;
+  savings: number | null;
+}
+
+export function getHubMetadata(
+  hub: HubForSeo,
+  alternatives: ReadonlyArray<AlternativeForSeo>
+): Metadata {
+  const display = brandedName(hub.brand, hub.name);
+  const storeBrands = [...new Set(alternatives.map((a) => a.brand))];
+  const named =
+    storeBrands.length > 3
+      ? `${storeBrands.slice(0, 3).join(", ")} & more`
+      : storeBrands.join(", ");
+  const title = named
+    ? `Is store-brand ${display} worth it? ${named} | GenericOrNot`
+    : `Is store-brand ${display} worth it? | GenericOrNot`;
+
+  const savings = alternatives.map((a) => a.savings).filter((s): s is number => s !== null);
+  const best = savings.length ? Math.max(...savings) : null;
+  const n = alternatives.length;
+  const description =
+    n === 0
+      ? `Know a store-brand alternative to ${display}? Add it and tell shoppers whether it's worth it.`
+      : `${n} store-brand alternative${n === 1 ? "" : "s"} to ${display}${
+          best !== null && best > 0 ? `, saving up to ${best}%` : ""
+        }. See which ones shoppers say are worth it.`;
+
+  const url = `${BASE_URL}/item/${hub.slug}`;
+
+  return {
+    title,
+    description,
+    openGraph: { title, description, url, type: "website", siteName: "GenericOrNot" },
+    twitter: { card: "summary", title, description },
+    alternates: { canonical: url },
+  };
+}
+
+/** An ItemList of alternatives. Never an aggregateRating — see CLAUDE.md. */
+export function getHubJsonLd(
+  hub: HubForSeo,
+  alternatives: ReadonlyArray<AlternativeForSeo>
+): object {
+  const display = brandedName(hub.brand, hub.name);
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: `Store-brand alternatives to ${display}`,
+    url: `${BASE_URL}/item/${hub.slug}`,
+    numberOfItems: alternatives.length,
+    itemListElement: alternatives.map((a, i) => ({
+      "@type": "ListItem",
+      position: i + 1,
+      url: `${BASE_URL}/compare/${a.slug}`,
+      name: brandedName(a.brand, a.productName),
+    })),
+  };
+}

@@ -4,6 +4,8 @@ import {
   getCategoryMetadata,
   getComparisonJsonLd,
   serializeJsonLd,
+  getHubMetadata,
+  getHubJsonLd,
 } from "../seo";
 
 const baseComparison = {
@@ -276,5 +278,58 @@ describe("serializeJsonLd", () => {
     expect(JSON.parse(serializeJsonLd(hostile))).toEqual({
       name: 'Advil</script><img src=x onerror="alert(1)">',
     });
+  });
+});
+
+describe("getHubMetadata", () => {
+  const hub = { slug: "general-mills-cheerios", name: "Cheerios", brand: "General Mills" };
+  const alt = (brand: string, savings: number | null = null) => ({
+    slug: `${brand.toLowerCase()}-vs-cheerios`,
+    brand,
+    productName: `${brand} Toasted Oats`,
+    savings,
+  });
+
+  it("asks the shopper's question and names the store brands", () => {
+    const meta = getHubMetadata(hub, [alt("Great Value", 40), alt("Kirkland Signature", 55)]);
+    expect(meta.title).toBe(
+      "Is store-brand General Mills Cheerios worth it? Great Value, Kirkland Signature | GenericOrNot"
+    );
+    expect(meta.description).toBe(
+      "2 store-brand alternatives to General Mills Cheerios, saving up to 55%. See which ones shoppers say are worth it."
+    );
+    expect(meta.alternates?.canonical).toBe("https://genericornot.com/item/general-mills-cheerios");
+  });
+
+  it("lists at most three store brands, then '& more'", () => {
+    const meta = getHubMetadata(hub, [alt("A"), alt("B"), alt("C"), alt("D")]);
+    expect(meta.title).toContain("A, B, C & more |");
+  });
+
+  it("invites a first submission when there are no alternatives", () => {
+    const meta = getHubMetadata(hub, []);
+    expect(meta.title).toBe("Is store-brand General Mills Cheerios worth it? | GenericOrNot");
+    expect(meta.description).toMatch(/know a store-brand alternative/i);
+  });
+});
+
+describe("getHubJsonLd", () => {
+  it("is an ItemList of the alternatives and never an aggregate rating", () => {
+    const ld = getHubJsonLd(
+      { slug: "general-mills-cheerios", name: "Cheerios", brand: "General Mills" },
+      [{ slug: "gv-oats", brand: "Great Value", productName: "Great Value Toasted Oats", savings: 40 }]
+    ) as Record<string, unknown>;
+
+    expect(ld["@type"]).toBe("ItemList");
+    expect(ld.numberOfItems).toBe(1);
+    expect(ld.itemListElement).toEqual([
+      {
+        "@type": "ListItem",
+        position: 1,
+        url: "https://genericornot.com/compare/gv-oats",
+        name: "Great Value Toasted Oats",
+      },
+    ]);
+    expect(JSON.stringify(ld)).not.toContain("aggregateRating");
   });
 });
