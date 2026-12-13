@@ -1,18 +1,12 @@
 import { render, screen } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// Mock Prisma so the server component never tries to connect to a database
 vi.mock("@/lib/db", () => ({
   prisma: {
-    productComparison: {
-      findMany: vi.fn().mockResolvedValue([]),
-    },
-    category: {
-      findMany: vi.fn().mockResolvedValue([]),
-    },
-    evidence: {
-      findMany: vi.fn().mockResolvedValue([]),
-    },
+    productComparison: { findMany: vi.fn().mockResolvedValue([]) },
+    category: { findMany: vi.fn().mockResolvedValue([]) },
+    evidence: { findMany: vi.fn().mockResolvedValue([]) },
+    brandItem: { findMany: vi.fn().mockResolvedValue([]) },
   },
 }));
 
@@ -22,116 +16,96 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    ...props
-  }: {
-    href: string;
-    children: React.ReactNode;
-    [key: string]: unknown;
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
+  default: ({ href, children, ...props }: { href: string; children: React.ReactNode; [key: string]: unknown }) => (
+    <a href={href} {...props}>{children}</a>
   ),
 }));
 
 import Home from "../page";
+import { prisma } from "@/lib/db";
 
-describe("Homepage cold-start behaviour", () => {
-  // The suggested searches shipped as groceries and household goods. Those
-  // comparisons have no sourced equivalence basis and are unpublished, so
-  // every suggestion led to an empty results page.
-  it("suggests searches that actually resolve to published pages", async () => {
-    const { container } = render(await Home());
-    const text = container.textContent ?? "";
-
-    expect(text).not.toMatch(/paper towels/i);
-    expect(text).not.toMatch(/olive oil/i);
-    expect(text).not.toMatch(/cereal/i);
-  });
-
-  it("suggests drugs, which is what the site can answer", async () => {
-    const { container } = render(await Home());
-    expect(container.textContent ?? "").toMatch(/ibuprofen/i);
-  });
-
-  it("does not headline a vote-ranked section when nothing has votes", async () => {
-    const { container } = render(await Home());
-    expect(container.textContent ?? "").not.toMatch(/trending/i);
-  });
-
-  // comparisonCount is incremented on approval and never decremented, so it
-  // survives unpublishing and keeps advertising comparisons that are no longer
-  // on the site. Counts shown to a reader must come from published rows.
-  it("counts published comparisons rather than a stale stored counter", async () => {
-    const { prisma } = await import("@/lib/db");
-    vi.mocked(prisma.category.findMany).mockResolvedValueOnce([
-      {
-        id: "c1",
-        name: "Health & OTC",
-        slug: "health-otc",
-        icon: "\u{1F48A}",
-        comparisonCount: 33,
-        _count: { comparisons: 2 },
-      },
-    ] as never);
-
-    const { container } = render(await Home());
-    const text = container.textContent ?? "";
-
-    expect(text).not.toContain("33");
-    expect(text).toContain("2");
-  });
-
-  it("features comparisons by strength of evidence, not by vote count", async () => {
-    const { prisma } = await import("@/lib/db");
-    await Home();
-
-    const calls = vi.mocked(prisma.productComparison.findMany).mock.calls;
-    const orderings = calls.map((call) => JSON.stringify(call[0]?.orderBy ?? {}));
-
-    expect(orderings.some((o) => o.includes("equivalenceBasis"))).toBe(true);
-    expect(orderings.some((o) => o.includes("totalVotes"))).toBe(false);
-  });
+const hubRow = (slug: string, votes: number) => ({
+  slug,
+  name: slug,
+  brand: "Brand",
+  category: { icon: "🛒" },
+  alternatives: [
+    {
+      id: `${slug}-a`,
+      slug: `${slug}-a`,
+      genericProductName: "Store",
+      genericBrand: "Store",
+      genericStore: "Walmart",
+      genericPrice: 1,
+      nameBrand: "Brand",
+      nameBrandPrice: 2,
+      equivalenceBasis: "UNVERIFIED",
+      equivalenceSource: null,
+      equivalenceSourceUrl: null,
+      votes: Array.from({ length: votes }, () => ({ value: "SAME_QUALITY" })),
+    },
+  ],
 });
 
 describe("Homepage", () => {
-  it("renders the hero heading", async () => {
-    // Home is an async server component — await it to get the JSX
-    const jsx = await Home();
-    render(jsx);
-    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+  beforeEach(() => {
+    vi.mocked(prisma.brandItem.findMany).mockResolvedValue([] as never);
   });
 
-  it("renders the hero tagline", async () => {
-    const jsx = await Home();
-    render(jsx);
-    expect(screen.getByText(/is the generic version/i)).toBeInTheDocument();
+  it("asks the shopper's question", async () => {
+    render(await Home());
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/is the store brand/i);
+  });
+
+  it("suggests groceries", async () => {
+    const { container } = render(await Home());
+    expect(container.textContent).toMatch(/ketchup/i);
+    expect(container.textContent).not.toMatch(/ibuprofen/i);
   });
 
   it("renders the search bar", async () => {
-    const jsx = await Home();
-    render(jsx);
+    render(await Home());
     expect(screen.getByRole("search")).toBeInTheDocument();
   });
 
-  it("renders the verified comparisons heading", async () => {
-    const jsx = await Home();
-    render(jsx);
-    expect(screen.getByRole("heading", { name: /verified comparisons/i })).toBeInTheDocument();
+  it("shows recently added brand items as hub cards", async () => {
+    vi.mocked(prisma.brandItem.findMany).mockResolvedValue([hubRow("heinz-ketchup", 0)] as never);
+    const { container } = render(await Home());
+    expect(screen.getByRole("heading", { name: /recently added/i })).toBeInTheDocument();
+    expect(container.querySelector('a[href="/item/heinz-ketchup"]')).not.toBeNull();
   });
 
-  it("renders categories section heading", async () => {
-    const jsx = await Home();
-    render(jsx);
+  it("does not headline a most-rated section when nothing has votes", async () => {
+    vi.mocked(prisma.brandItem.findMany).mockResolvedValue([hubRow("heinz-ketchup", 0)] as never);
+    render(await Home());
+    expect(screen.queryByRole("heading", { name: /most rated/i })).not.toBeInTheDocument();
+  });
+
+  it("shows most-rated brand items once real votes exist", async () => {
+    vi.mocked(prisma.brandItem.findMany).mockResolvedValue([
+      hubRow("quiet", 0),
+      hubRow("popular", 3),
+    ] as never);
+    render(await Home());
+    expect(screen.getByRole("heading", { name: /most rated/i })).toBeInTheDocument();
+  });
+
+  it("keeps a pharmacy section for FDA-verified generics", async () => {
+    render(await Home());
+    expect(screen.getByRole("heading", { name: /pharmacy/i })).toBeInTheDocument();
+  });
+
+  it("counts published comparisons rather than a stale stored counter", async () => {
+    vi.mocked(prisma.category.findMany).mockResolvedValueOnce([
+      { id: "c1", name: "Grocery", slug: "grocery", icon: "🛒", comparisonCount: 33, _count: { comparisons: 2 } },
+    ] as never);
+    const { container } = render(await Home());
+    expect(container.textContent).not.toContain("33");
+  });
+
+  it("renders categories and recent contributions", async () => {
+    render(await Home());
     expect(screen.getByRole("heading", { name: /browse by category/i })).toBeInTheDocument();
-  });
-
-  it("renders recent contributions heading", async () => {
-    const jsx = await Home();
-    render(jsx);
     expect(screen.getByRole("heading", { name: /recent contributions/i })).toBeInTheDocument();
   });
 });

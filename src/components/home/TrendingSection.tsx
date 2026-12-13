@@ -12,21 +12,29 @@ interface TrendingComparison {
 
 interface TrendingSectionProps {
   comparisons: TrendingComparison[];
+  title?: string;
+  viewAllHref?: string;
+  limit?: number;
 }
 
-export function TrendingSection({ comparisons }: TrendingSectionProps) {
-  const top6 = comparisons.slice(0, 6);
+export function TrendingSection({
+  comparisons,
+  title = "Verified Comparisons",
+  viewAllHref = "/categories",
+  limit = 6,
+}: TrendingSectionProps) {
+  const top6 = comparisons.slice(0, limit);
 
   return (
     <section aria-labelledby="trending-heading">
       <div className="flex items-end justify-between mb-8">
         <div className="accent-line">
           <h2 id="trending-heading" className="text-2xl font-semibold text-gray-900 tracking-tight">
-            Verified Comparisons
+            {title}
           </h2>
         </div>
         <Link
-          href="/categories"
+          href={viewAllHref}
           className="text-sm text-gray-500 font-medium transition-colors hover:text-gray-600 group"
         >
           View all <span className="inline-block transition-transform group-hover:translate-x-0.5">&rarr;</span>
