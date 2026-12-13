@@ -1,10 +1,10 @@
-interface VoteCounts {
+export interface VoteCounts {
   sameQuality: number;
   closeEnough: number;
   notWorthIt: number;
 }
 
-type VoteValue = "SAME_QUALITY" | "CLOSE_ENOUGH" | "NOT_WORTH_IT";
+export type VoteValue = "SAME_QUALITY" | "CLOSE_ENOUGH" | "NOT_WORTH_IT";
 
 /**
  * Tally real Vote rows into per-category counts.
@@ -25,7 +25,7 @@ export function tallyVotes(votes: ReadonlyArray<{ value: VoteValue }>): VoteCoun
   return counts;
 }
 
-interface VerdictResult {
+export interface VerdictResult {
   verdict: "SAME_QUALITY" | "CLOSE_ENOUGH" | "NOT_WORTH_IT" | "MIXED" | "PENDING";
   confidenceScore: number;
   totalVotes: number;
@@ -70,4 +70,33 @@ export function computeSavings(
     return null;
   }
   return Math.round(((nameBrandPrice - genericPrice) / nameBrandPrice) * 100);
+}
+
+/**
+ * What the community has said so far, in a form the UI can phrase honestly.
+ *
+ * Below five votes there is no verdict, but there is still something true to
+ * report ("2 of 3 say worth it"). Every number here comes from real Vote rows.
+ */
+export type CommunityRead =
+  | { kind: "none"; total: 0 }
+  | { kind: "early"; total: number; top: VoteValue | null; topCount: number }
+  | { kind: "verdict"; total: number; verdict: VerdictResult["verdict"] };
+
+export function describeCommunityRead(counts: VoteCounts): CommunityRead {
+  const total = counts.sameQuality + counts.closeEnough + counts.notWorthIt;
+  if (total === 0) return { kind: "none", total: 0 };
+
+  if (total < 5) {
+    const entries: Array<[VoteValue, number]> = [
+      ["SAME_QUALITY", counts.sameQuality],
+      ["CLOSE_ENOUGH", counts.closeEnough],
+      ["NOT_WORTH_IT", counts.notWorthIt],
+    ];
+    const topCount = Math.max(...entries.map(([, n]) => n));
+    const leaders = entries.filter(([, n]) => n === topCount);
+    return { kind: "early", total, topCount, top: leaders.length === 1 ? leaders[0][0] : null };
+  }
+
+  return { kind: "verdict", total, verdict: computeVerdict(counts).verdict };
 }

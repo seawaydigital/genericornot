@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeVerdict, computeSavings, tallyVotes } from "../verdict";
+import { computeVerdict, computeSavings, describeCommunityRead, tallyVotes } from "../verdict";
 
 describe("tallyVotes", () => {
   it("returns all zeros for no votes", () => {
@@ -122,5 +122,38 @@ describe("computeSavings", () => {
 
   it("returns negative when generic is more expensive", () => {
     expect(computeSavings(25, 20)).toBe(-25);
+  });
+});
+
+describe("describeCommunityRead", () => {
+  const counts = (sameQuality: number, closeEnough: number, notWorthIt: number) => ({
+    sameQuality,
+    closeEnough,
+    notWorthIt,
+  });
+
+  it("says nothing when there are no votes", () => {
+    expect(describeCommunityRead(counts(0, 0, 0))).toEqual({ kind: "none", total: 0 });
+  });
+
+  it("gives an early read below five votes", () => {
+    expect(describeCommunityRead(counts(3, 1, 0))).toEqual({
+      kind: "early",
+      total: 4,
+      top: "SAME_QUALITY",
+      topCount: 3,
+    });
+  });
+
+  it("reports a split early read on a tie", () => {
+    expect(describeCommunityRead(counts(1, 1, 0))).toMatchObject({ kind: "early", top: null });
+  });
+
+  it("hands over to the verdict at five votes", () => {
+    expect(describeCommunityRead(counts(4, 1, 0))).toEqual({
+      kind: "verdict",
+      total: 5,
+      verdict: "SAME_QUALITY",
+    });
   });
 });
