@@ -9,9 +9,11 @@ type Props = {
    * Add a new button block below when registering more providers in `src/lib/auth.ts`.
    */
   availableProviders: string[];
+  /** Already sanitised by the server page. */
+  callbackUrl?: string;
 };
 
-export function SignInForm({ availableProviders }: Props) {
+export function SignInForm({ availableProviders, callbackUrl = "/" }: Props) {
   const has = (id: string) => availableProviders.includes(id);
   const hasAnyProvider = has("google") || has("facebook");
 
@@ -40,7 +42,7 @@ export function SignInForm({ availableProviders }: Props) {
         <div className="space-y-3">
           {has("google") && (
             <button
-              onClick={() => signIn("google", { callbackUrl: "/" })}
+              onClick={() => signIn("google", { callbackUrl })}
               className="w-full flex items-center justify-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-700 shadow-sm transition-all duration-200 hover:bg-gray-50 hover:border-gray-300"
             >
               <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
@@ -55,7 +57,7 @@ export function SignInForm({ availableProviders }: Props) {
 
           {has("facebook") && (
             <button
-              onClick={() => signIn("facebook", { callbackUrl: "/" })}
+              onClick={() => signIn("facebook", { callbackUrl })}
               className="w-full flex items-center justify-center gap-3 rounded-xl bg-[#1877f2] px-4 py-3 text-sm font-medium text-white shadow-sm transition-all duration-200 hover:bg-[#166fe5]"
             >
               <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
