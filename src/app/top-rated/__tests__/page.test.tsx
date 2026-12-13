@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prismaMock } from "@/test/mock-prisma";
+import { makeBrandItem, makeComparison } from "@/test/fixtures";
 
 vi.mock("next/link", () => ({
   default: ({
@@ -24,6 +25,7 @@ describe("TopRatedPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     prismaMock.productComparison.findMany.mockResolvedValue([] as never);
+    prismaMock.brandItem.findMany.mockResolvedValue([] as never);
   });
 
   // confidenceScore is a vote-derived number that is 0 everywhere until real
@@ -51,12 +53,34 @@ describe("TopRatedPage", () => {
     );
   });
 
-  it("describes itself by evidence rather than by ratings", async () => {
-    render(await TopRatedPage());
+  it("ranks store brands by real ratings and leaves out unrated ones", async () => {
+    const hub = (slug: string, votes: number) => ({
+      ...makeBrandItem({ slug }),
+      category: { icon: "🛒" },
+      alternatives: [
+        {
+          ...makeComparison({ id: `${slug}-a` }),
+          votes: Array.from({ length: votes }, () => ({ value: "SAME_QUALITY" })),
+        },
+      ],
+    });
+    prismaMock.brandItem.findMany.mockResolvedValue([hub("unrated", 0), hub("rated", 2)] as never);
 
-    const heading = screen.getByRole("heading", { level: 1 });
-    expect(heading.textContent ?? "").not.toMatch(/top rated/i);
-    expect(heading.textContent ?? "").toMatch(/verified/i);
+    const { container } = render(await TopRatedPage());
+
+    expect(screen.getByRole("heading", { name: /most-rated store brands/i })).toBeInTheDocument();
+    expect(container.querySelector('a[href="/item/rated"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/item/unrated"]')).toBeNull();
+  });
+
+  it("says plainly when nobody has rated anything yet", async () => {
+    const { container } = render(await TopRatedPage());
+    expect(container.textContent ?? "").toMatch(/no ratings yet/i);
+  });
+
+  it("keeps a verified generics section", async () => {
+    render(await TopRatedPage());
+    expect(screen.getByRole("heading", { name: /verified generics/i })).toBeInTheDocument();
   });
 
   it("makes no claim about confidence scores or consensus", async () => {
