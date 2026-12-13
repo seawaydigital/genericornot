@@ -51,28 +51,15 @@ describe("planIntegrityFix", () => {
     expect(plan.counterResets).toHaveLength(0);
   });
 
-  it("unpublishes approved comparisons outside the pharma categories", () => {
-    const plan = planIntegrityFix([comparison({ category: { slug: "grocery" } })]);
-    expect(plan.unpublishIds).toEqual(["cmp-1"]);
-  });
-
-  it("keeps pharma comparisons published", () => {
+  // Grocery is now the main experience. Its answer is the community's, so a
+  // missing sourced basis is no reason to hide it.
+  it("never plans to unpublish anything", () => {
     const plan = planIntegrityFix([
+      comparison({ id: "g-1", category: { slug: "grocery" } }),
       comparison({ id: "rx-1", category: { slug: "health-otc" } }),
+      comparison({ id: "x-1", category: null }),
     ]);
-    expect(plan.unpublishIds).toEqual([]);
-  });
-
-  it("does not re-unpublish comparisons that are not currently approved", () => {
-    const plan = planIntegrityFix([
-      comparison({ status: "PENDING", category: { slug: "grocery" } }),
-    ]);
-    expect(plan.unpublishIds).toEqual([]);
-  });
-
-  it("treats a missing category as non-pharma", () => {
-    const plan = planIntegrityFix([comparison({ category: null })]);
-    expect(plan.unpublishIds).toEqual(["cmp-1"]);
+    expect(plan).not.toHaveProperty("unpublishIds");
   });
 
   it("exposes the pharma category slugs it uses", () => {

@@ -5,9 +5,7 @@
  *   1. Rewrite verdict/confidenceScore/totalVotes from actual Vote rows.
  *      The seed used to write these directly with no Vote rows behind them,
  *      so live pages claim vote totals nobody cast.
- *   2. Unpublish approved comparisons outside the pharma categories, which
- *      have no sourced equivalence basis yet.
- *   3. Downgrade evidence marked CONFIRMED with no citation. The seed applied
+ *   2. Downgrade evidence marked CONFIRMED with no citation. The seed applied
  *      that badge to 58 entries while supplying 5 links, so most of them
  *      asserted verification a reader has no way to check.
  *
@@ -16,20 +14,13 @@
  *   npx tsx scripts/fix-integrity.ts --apply    # writes, after confirmation
  *
  * Reads DATABASE_URL from .env. Point it at the target database first.
- * Unpublishing sets status to PENDING; the rows and their evidence are kept,
- * so this is reversible by flipping status back to APPROVED.
  */
 
 import "dotenv/config";
 import * as readline from "node:readline";
-import {
-  PrismaClient,
-  ComparisonStatus,
-  EvidenceConfidence,
-  Verdict,
-} from "@prisma/client";
+import { PrismaClient, EvidenceConfidence, Verdict } from "@prisma/client";
 import { PrismaNeon } from "@prisma/adapter-neon";
-import { planIntegrityFix, PHARMA_CATEGORY_SLUGS } from "../src/lib/integrity";
+import { planIntegrityFix } from "../src/lib/integrity";
 
 function prompt(question: string): Promise<string> {
   const rl = readline.createInterface({
@@ -57,7 +48,6 @@ async function main() {
   const host = hostMatch ? hostMatch[1] : "(unknown host)";
   console.log(`Target database host: ${host}`);
   console.log(`Mode:                 ${apply ? "APPLY (writes)" : "dry run"}`);
-  console.log(`Pharma categories:    ${PHARMA_CATEGORY_SLUGS.join(", ")}`);
   console.log("");
 
   const adapter = new PrismaNeon({ connectionString: dbUrl });
@@ -86,7 +76,6 @@ async function main() {
     console.log("");
     console.log(`Counters to correct:  ${plan.counterResets.length}`);
     console.log(`  ...of which claim votes with no Vote rows at all: ${fabricated.length}`);
-    console.log(`Comparisons to unpublish: ${plan.unpublishIds.length}`);
     console.log(
       `Evidence claiming confirmation with no citation: ${plan.evidenceDowngrades.length}`
     );
@@ -130,11 +119,6 @@ async function main() {
       counterCount++;
     }
 
-    const unpublished = await prisma.productComparison.updateMany({
-      where: { id: { in: plan.unpublishIds } },
-      data: { status: ComparisonStatus.PENDING },
-    });
-
     // Grouped by target tier so this stays a couple of statements rather than
     // one round trip per row.
     const byTier = new Map<string, string[]>();
@@ -155,7 +139,6 @@ async function main() {
 
     console.log("");
     console.log(`Corrected counters:   ${counterCount}`);
-    console.log(`Unpublished:          ${unpublished.count}`);
     console.log(`Evidence downgraded:  ${downgradedCount}`);
     console.log("Done.");
   } finally {

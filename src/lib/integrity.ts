@@ -2,10 +2,8 @@ import { computeVerdict, tallyVotes } from "./verdict";
 import { resolveEvidenceConfidence } from "./evidence";
 
 /**
- * Categories that stay published through the fact-first transition.
- *
- * Everything else is unpublished until it has a sourced equivalence basis,
- * rather than sitting on the site with an unanswerable verdict.
+ * Categories served by the FDA-backed pharma flow. Comparisons here never
+ * belong to a BrandItem hub; everything else is grocery/household.
  */
 export const PHARMA_CATEGORY_SLUGS = ["health-otc"] as const;
 
@@ -40,7 +38,6 @@ export interface CounterReset {
 
 export interface IntegrityPlan {
   counterResets: CounterReset[];
-  unpublishIds: string[];
   evidenceDowngrades: EvidenceDowngrade[];
 }
 
@@ -50,8 +47,7 @@ export interface IntegrityPlan {
  * Two independent corrections:
  *  - counterResets: denormalised verdict/confidence/totalVotes recomputed from
  *    actual Vote rows. Comparisons already consistent are left out entirely.
- *  - unpublishIds: currently-approved comparisons outside the pharma
- *    categories, which have no sourced equivalence basis yet.
+ *  - evidenceDowngrades: "Confirmed" evidence with no citation.
  *
  * Pure — takes rows, returns a plan. The caller decides whether to apply it.
  */
@@ -59,10 +55,7 @@ export function planIntegrityFix(
   comparisons: ReadonlyArray<ComparisonForIntegrity>
 ): IntegrityPlan {
   const counterResets: CounterReset[] = [];
-  const unpublishIds: string[] = [];
   const evidenceDowngrades: EvidenceDowngrade[] = [];
-
-  const pharmaSlugs = new Set<string>(PHARMA_CATEGORY_SLUGS);
 
   for (const comparison of comparisons) {
     const truth = computeVerdict(tallyVotes(comparison.votes));
@@ -81,14 +74,6 @@ export function planIntegrityFix(
       });
     }
 
-    const isPharma = comparison.category
-      ? pharmaSlugs.has(comparison.category.slug)
-      : false;
-
-    if (comparison.status === "APPROVED" && !isPharma) {
-      unpublishIds.push(comparison.id);
-    }
-
     // Display already refuses to show an uncited "Confirmed" badge, but the
     // stored tier should be corrected too, so exports, admin views, and future
     // queries do not repeat a claim nothing backs.
@@ -100,5 +85,5 @@ export function planIntegrityFix(
     }
   }
 
-  return { counterResets, unpublishIds, evidenceDowngrades };
+  return { counterResets, evidenceDowngrades };
 }
