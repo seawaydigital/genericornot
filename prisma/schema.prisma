@@ -82,11 +82,15 @@ model User {
   name      String
   image     String?
   role      UserRole @default(USER)
+  /// Set when an admin suspends the account. Write routes read it from the
+  /// database on every request: the 30-day session token cannot carry it.
+  bannedAt  DateTime?
   createdAt DateTime @default(now())
 
-  votes       Vote[]
-  evidence    Evidence[]
-  comparisons ProductComparison[] @relation("SubmittedBy")
+  votes         Vote[]
+  evidence      Evidence[]
+  outdatedFlags OutdatedFlag[]
+  comparisons   ProductComparison[] @relation("SubmittedBy")
   brandItems  BrandItem[]         @relation("BrandItemSubmittedBy")
 
   accounts Account[]
@@ -256,11 +260,12 @@ model ProductComparison {
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
 
-  category    Category   @relation(fields: [categoryId], references: [id])
-  submittedBy User?      @relation("SubmittedBy", fields: [submittedById], references: [id])
-  votes       Vote[]
-  evidence    Evidence[]
-  brandItem   BrandItem? @relation(fields: [brandItemId], references: [id])
+  category      Category       @relation(fields: [categoryId], references: [id])
+  submittedBy   User?          @relation("SubmittedBy", fields: [submittedById], references: [id])
+  votes         Vote[]
+  evidence      Evidence[]
+  outdatedFlags OutdatedFlag[]
+  brandItem     BrandItem?     @relation(fields: [brandItemId], references: [id])
 
   @@index([status])
   @@index([categoryId])
@@ -281,6 +286,22 @@ model Vote {
   comparison ProductComparison @relation(fields: [comparisonId], references: [id], onDelete: Cascade)
 
   @@unique([userId, comparisonId])
+}
+
+/// One row per person per comparison, so the "outdated" threshold counts
+/// people rather than clicks. ProductComparison.flagCount is the sortable
+/// copy of this table's count and is rewritten from it on every flag.
+model OutdatedFlag {
+  id           String   @id @default(uuid())
+  userId       String
+  comparisonId String
+  createdAt    DateTime @default(now())
+
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comparison ProductComparison @relation(fields: [comparisonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, comparisonId])
+  @@index([comparisonId])
 }
 
 model Evidence {

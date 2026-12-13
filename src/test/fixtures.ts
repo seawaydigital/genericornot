@@ -79,6 +79,7 @@ export function makeUser(overrides: Partial<User> = {}): User {
     name: "Test User",
     image: null,
     role: "USER",
+    bannedAt: null,
     createdAt: new Date("2026-01-01"),
     ...overrides,
   };

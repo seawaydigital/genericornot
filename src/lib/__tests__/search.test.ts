@@ -152,3 +152,32 @@ describe("searchComparisons", () => {
     );
   });
 });
+
+// /api/search needs no sign-in and is never cached, so the query string goes
+// straight into the database's fuzzy matching on every request.
+describe("searchComparisons query length", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prismaMock.productComparison.findMany.mockResolvedValue([]);
+    prismaMock.productComparison.count.mockResolvedValue(0);
+  });
+
+  function searchedTerms(): string[] {
+    const where = prismaMock.productComparison.findMany.mock.calls[0][0]?.where as {
+      OR: Array<Record<string, { contains: string }>>;
+    };
+    return where.OR.flatMap((clause) => Object.values(clause).map((c) => c.contains));
+  }
+
+  it("searches at most the first 200 characters of a long query", async () => {
+    await searchComparisons("a".repeat(500));
+
+    expect(Math.max(...searchedTerms().map((t) => t.length))).toBe(200);
+  });
+
+  it("leaves a normal query untouched", async () => {
+    await searchComparisons("tylenol");
+
+    expect(searchedTerms()).toContain("tylenol");
+  });
+});

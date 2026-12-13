@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prismaMock } from "@/test/mock-prisma";
-import { makeComparison } from "@/test/fixtures";
+import { makeComparison, makeUser } from "@/test/fixtures";
 import { NextRequest } from "next/server";
 
 vi.mock("next-auth", () => ({
@@ -15,6 +15,16 @@ import { getServerSession } from "next-auth";
 const mockGetServerSession = vi.mocked(getServerSession);
 
 import { GET, POST } from "../route";
+
+// requireAdmin reads the role from the database, not from the session token,
+// so each session below needs a matching account row.
+function mockAccounts() {
+  prismaMock.user.findUnique.mockImplementation((async (args: { where: { id?: string } }) => {
+    if (args.where.id === "admin-1") return makeUser({ id: "admin-1", role: "ADMIN" });
+    if (args.where.id === "user-1") return makeUser({ id: "user-1", role: "USER" });
+    return null;
+  }) as never);
+}
 
 const makePostRequest = (body: unknown) =>
   new NextRequest("http://localhost/api/admin", {
@@ -95,6 +105,7 @@ const mockPendingComparison = {
 describe("GET /api/admin", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAccounts();
   });
 
   it("returns pending submissions for admin user", async () => {
@@ -149,6 +160,7 @@ describe("GET /api/admin", () => {
 describe("POST /api/admin", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAccounts();
   });
 
   it("approves a submission and increments category comparison count", async () => {

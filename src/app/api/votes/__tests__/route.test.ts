@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prismaMock, asMock } from "@/test/mock-prisma";
-import { makeComparison } from "@/test/fixtures";
+import { makeComparison, makeUser } from "@/test/fixtures";
 import { NextRequest } from "next/server";
 
 vi.mock("next-auth", () => ({
@@ -86,10 +86,10 @@ const mockVote = {
   updatedAt: new Date("2026-04-05"),
 };
 
-const mockOldUser = {
+const mockOldUser = makeUser({
   id: "user-1",
   createdAt: new Date("2025-01-01"), // well over 1 hour old
-};
+});
 
 describe("POST /api/votes", () => {
   // The comparison page is served from the ISR cache; a fresh vote must
@@ -121,6 +121,19 @@ describe("POST /api/votes", () => {
 
     expect(res.status).toBe(401);
     expect(body.error).toBeDefined();
+  });
+
+  // A suspension has to bite immediately, not when the 30-day token expires.
+  it("rejects a suspended account", async () => {
+    mockGetServerSession.mockResolvedValue(mockSession);
+    prismaMock.user.findUnique.mockResolvedValue(
+      makeUser({ id: "user-1", createdAt: new Date("2025-01-01"), bannedAt: new Date("2026-10-20") })
+    );
+
+    const res = await POST(makePostRequest({ comparisonId: "comp-1", value: "SAME_QUALITY" }));
+
+    expect(res.status).toBe(403);
+    expect(prismaMock.vote.upsert).not.toHaveBeenCalled();
   });
 
   it("returns 400 for missing comparisonId", async () => {

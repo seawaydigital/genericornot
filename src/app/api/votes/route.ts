@@ -5,6 +5,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { computeVerdict } from "@/lib/verdict";
 import { voteLimiter } from "@/lib/rate-limit";
+import { requireActiveUser } from "@/lib/active-user";
 
 const VALID_VOTE_VALUES = ["SAME_QUALITY", "CLOSE_ENOUGH", "NOT_WORTH_IT"] as const;
 type VoteValue = (typeof VALID_VOTE_VALUES)[number];
@@ -31,13 +32,13 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireActiveUser();
+  if ("error" in auth) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
+  const userId = auth.user.id;
 
-  const rateLimit = voteLimiter.check(session.user.id);
+  const rateLimit = voteLimiter.check(userId);
   if (!rateLimit.success) {
     return NextResponse.json(
       { error: "Too many requests, please try again later" },
@@ -46,14 +47,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Account age check: must be older than 1 hour to vote
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { createdAt: true },
-  });
-  if (!user) {
-    return NextResponse.json({ error: "User not found" }, { status: 404 });
-  }
-  const accountAgeMs = Date.now() - new Date(user.createdAt).getTime();
+  const accountAgeMs = Date.now() - new Date(auth.user.createdAt).getTime();
   const ONE_HOUR_MS = 60 * 60 * 1000;
   if (accountAgeMs < ONE_HOUR_MS) {
     return NextResponse.json(
@@ -95,8 +89,8 @@ export async function POST(req: NextRequest) {
   }
 
   const vote = await prisma.vote.upsert({
-    where: { userId_comparisonId: { userId: session.user.id, comparisonId } },
-    create: { userId: session.user.id, comparisonId, value: value as VoteValue },
+    where: { userId_comparisonId: { userId, comparisonId } },
+    create: { userId, comparisonId, value: value as VoteValue },
     update: { value: value as VoteValue },
   });
 

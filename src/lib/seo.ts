@@ -147,6 +147,16 @@ export function getComparisonJsonLd(comparison: ComparisonForSeo): object {
   };
 }
 
+/**
+ * Body for a <script type="application/ld+json"> element. JSON.stringify
+ * leaves "<" alone, so a submitted product name containing "</script>" would
+ * end the element and run the rest as markup. "<" is the same character
+ * to any JSON parser, and the HTML tokenizer never sees a tag in it.
+ */
+export function serializeJsonLd(data: object): string {
+  return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
 function formatVerdict(verdict: string): string {
   switch (verdict) {
     case "SAME_QUALITY":

@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { Verdict } from "@prisma/client";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { requireActiveUser } from "@/lib/active-user";
 import { generateUniqueSlug } from "@/lib/slug";
 import { submissionLimiter } from "@/lib/rate-limit";
+import { LIMITS, parseOptionalLink } from "@/lib/limits";
 
 const VALID_SORTS = ["totalVotes", "createdAt", "confidenceScore"] as const;
 type SortField = (typeof VALID_SORTS)[number];
@@ -64,14 +64,24 @@ const REQUIRED_FIELDS = [
   "categoryId",
 ] as const;
 
+const MAX_LENGTH: Partial<Record<(typeof REQUIRED_FIELDS)[number], number>> = {
+  genericProductName: LIMITS.productName,
+  nameBrandProductName: LIMITS.productName,
+  genericBrand: LIMITS.brandName,
+  nameBrand: LIMITS.brandName,
+  genericStore: LIMITS.storeName,
+};
+
+const PRICE_FIELDS = ["genericPrice", "nameBrandPrice"] as const;
+
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireActiveUser();
+  if ("error" in auth) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
+  const userId = auth.user.id;
 
-  const rateLimit = submissionLimiter.check(session.user.id);
+  const rateLimit = submissionLimiter.check(userId);
   if (!rateLimit.success) {
     return NextResponse.json(
       { error: "Too many requests, please try again later" },
@@ -90,10 +100,27 @@ export async function POST(req: NextRequest) {
   for (const field of REQUIRED_FIELDS) {
     if (!data[field] || typeof data[field] !== "string" || !(data[field] as string).trim()) {
       errors[field] = `${field} is required`;
+      continue;
+    }
+    const max = MAX_LENGTH[field];
+    if (max !== undefined && (data[field] as string).trim().length > max) {
+      errors[field] = `${field} must be ${max} characters or fewer`;
     }
   }
 
-  if (Object.keys(errors).length > 0) {
+  for (const field of PRICE_FIELDS) {
+    const price = data[field];
+    if (typeof price === "number" && !(price >= 0 && price <= LIMITS.maxPrice)) {
+      errors[field] = `${field} must be between 0 and ${LIMITS.maxPrice}`;
+    }
+  }
+
+  const genericImage = parseOptionalLink(data.genericImageUrl);
+  const nameBrandImage = parseOptionalLink(data.nameBrandImageUrl);
+  if (!genericImage.ok) errors.genericImageUrl = "genericImageUrl must be an http(s) link";
+  if (!nameBrandImage.ok) errors.nameBrandImageUrl = "nameBrandImageUrl must be an http(s) link";
+
+  if (Object.keys(errors).length > 0 || !genericImage.ok || !nameBrandImage.ok) {
     return NextResponse.json({ errors }, { status: 400 });
   }
 
@@ -109,17 +136,17 @@ export async function POST(req: NextRequest) {
       genericBrand: (data.genericBrand as string).trim(),
       genericStore: (data.genericStore as string).trim(),
       genericPrice: typeof data.genericPrice === "number" ? data.genericPrice : null,
-      genericImageUrl: typeof data.genericImageUrl === "string" ? data.genericImageUrl : null,
+      genericImageUrl: genericImage.value,
       nameBrandProductName: (data.nameBrandProductName as string).trim(),
       nameBrand: (data.nameBrand as string).trim(),
       nameBrandPrice: typeof data.nameBrandPrice === "number" ? data.nameBrandPrice : null,
-      nameBrandImageUrl: typeof data.nameBrandImageUrl === "string" ? data.nameBrandImageUrl : null,
+      nameBrandImageUrl: nameBrandImage.value,
       categoryId: (data.categoryId as string).trim(),
       status: "PENDING",
       verdict: "PENDING",
       confidenceScore: 0,
       totalVotes: 0,
-      submittedById: session.user.id,
+      submittedById: userId,
     },
   });
 

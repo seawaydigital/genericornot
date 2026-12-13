@@ -1,4 +1,5 @@
 import { render } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prismaMock } from "@/test/mock-prisma";
 
@@ -285,5 +286,38 @@ describe("ComparisonPage vote integrity", () => {
 
     expect(text).toContain("3");
     expect(text).not.toContain("312");
+  });
+});
+
+describe("ComparisonPage structured data", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prismaMock.fdaDrug.findMany.mockResolvedValue([] as never);
+  });
+
+  // Submitted names reach the JSON-LD script verbatim. In the server-rendered
+  // HTML a raw "</script>" there ends the element, and whatever follows runs
+  // as markup for every visitor once the submission is approved.
+  const hostileName = "Tuna</script><img src=x onerror=alert(1)>";
+
+  async function serverHtml() {
+    prismaMock.productComparison.findUnique.mockResolvedValue(
+      comparisonWithStaleCounter({ nameBrandProductName: hostileName }) as never
+    );
+    const jsx = await ComparisonPage({
+      params: Promise.resolve({ slug: "kirkland-tuna-vs-bumble-bee-tuna" }),
+    });
+    return renderToStaticMarkup(jsx);
+  }
+
+  it("does not let a submitted name break out of the JSON-LD script", async () => {
+    expect(await serverHtml()).not.toContain("<img src=x onerror=alert(1)>");
+  });
+
+  it("still publishes the submitted name intact in the JSON-LD", async () => {
+    const html = await serverHtml();
+    const body = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1];
+
+    expect(JSON.parse(body ?? "null")).toMatchObject({ name: hostileName });
   });
 });

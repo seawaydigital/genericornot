@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
-import { getServerSession } from "next-auth";
 import { prisma } from "@/lib/db";
-import { authOptions } from "@/lib/auth";
+import { requireAdmin } from "@/lib/admin";
 import { SubmissionQueue } from "@/components/admin/SubmissionQueue";
+import { ModerationPanel } from "@/components/admin/ModerationPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -30,14 +30,53 @@ async function getPendingComparisons() {
   }
 }
 
-export default async function AdminPage() {
-  const session = await getServerSession(authOptions);
+// Evidence publishes immediately, so the dashboard shows the latest for review.
+async function getRecentEvidence() {
+  try {
+    return await prisma.evidence.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: {
+        id: true,
+        title: true,
+        content: true,
+        url: true,
+        createdAt: true,
+        user: { select: { id: true, username: true, role: true, bannedAt: true } },
+        comparison: {
+          select: { slug: true, genericProductName: true, nameBrandProductName: true },
+        },
+      },
+    });
+  } catch {
+    return [];
+  }
+}
 
-  if (!session?.user || session.user.role !== "ADMIN") {
+async function getSuspendedAccounts() {
+  try {
+    return await prisma.user.findMany({
+      where: { bannedAt: { not: null } },
+      orderBy: { bannedAt: "desc" },
+      select: { id: true, username: true, bannedAt: true },
+    });
+  } catch {
+    return [];
+  }
+}
+
+export default async function AdminPage() {
+  // The database role, not the one copied into the 30-day session token.
+  const result = await requireAdmin();
+  if ("error" in result) {
     redirect("/");
   }
 
-  const pending = await getPendingComparisons();
+  const [pending, recentEvidence, suspendedAccounts] = await Promise.all([
+    getPendingComparisons(),
+    getRecentEvidence(),
+    getSuspendedAccounts(),
+  ]);
 
   // Serialize for client component (Decimal -> null-safe number)
   const comparisons = pending.map((c) => ({
@@ -50,6 +89,27 @@ export default async function AdminPage() {
     createdAt: c.createdAt.toISOString(),
     category: c.category ?? null,
     submittedBy: c.submittedBy ?? null,
+  }));
+
+  const evidence = recentEvidence.map((e) => ({
+    id: e.id,
+    title: e.title,
+    content: e.content,
+    url: e.url,
+    createdAt: e.createdAt.toISOString(),
+    user: {
+      id: e.user.id,
+      username: e.user.username,
+      banned: e.user.bannedAt !== null,
+      isAdmin: e.user.role === "ADMIN",
+    },
+    comparison: e.comparison,
+  }));
+
+  const suspended = suspendedAccounts.map((u) => ({
+    id: u.id,
+    username: u.username,
+    bannedAt: (u.bannedAt as Date).toISOString(),
   }));
 
   return (
@@ -67,6 +127,8 @@ export default async function AdminPage() {
         <h2 className="text-lg font-semibold text-gray-900 mb-4">Pending Submissions</h2>
         <SubmissionQueue initialComparisons={comparisons} />
       </section>
+
+      <ModerationPanel initialEvidence={evidence} initialSuspended={suspended} />
     </div>
   );
 }

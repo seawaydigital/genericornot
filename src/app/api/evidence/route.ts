@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { requireActiveUser } from "@/lib/active-user";
 import { evidenceLimiter } from "@/lib/rate-limit";
+import { LIMITS, parseOptionalLink } from "@/lib/limits";
 
 const VALID_EVIDENCE_TYPES = [
   "MANUFACTURER_INFO",
@@ -15,13 +15,13 @@ const VALID_EVIDENCE_TYPES = [
 type EvidenceType = (typeof VALID_EVIDENCE_TYPES)[number];
 
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireActiveUser();
+  if ("error" in auth) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
+  const userId = auth.user.id;
 
-  const rateLimit = evidenceLimiter.check(session.user.id);
+  const rateLimit = evidenceLimiter.check(userId);
   if (!rateLimit.success) {
     return NextResponse.json(
       { error: "Too many requests, please try again later" },
@@ -53,12 +53,36 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!title || typeof title !== "string") {
+  const cleanTitle = typeof title === "string" ? title.trim() : "";
+  if (!cleanTitle) {
     return NextResponse.json({ error: "title is required" }, { status: 400 });
   }
+  if (cleanTitle.length > LIMITS.evidenceTitle) {
+    return NextResponse.json(
+      { error: `title must be ${LIMITS.evidenceTitle} characters or fewer` },
+      { status: 400 }
+    );
+  }
 
-  if (!content || typeof content !== "string") {
+  const cleanContent = typeof content === "string" ? content.trim() : "";
+  if (!cleanContent) {
     return NextResponse.json({ error: "content is required" }, { status: 400 });
+  }
+  if (cleanContent.length > LIMITS.evidenceContent) {
+    return NextResponse.json(
+      { error: `content must be ${LIMITS.evidenceContent} characters or fewer` },
+      { status: 400 }
+    );
+  }
+
+  // Rendered as "View source" links on a public page.
+  const sourceLink = parseOptionalLink(url);
+  const imageLink = parseOptionalLink(imageUrl);
+  if (!sourceLink.ok || !imageLink.ok) {
+    return NextResponse.json(
+      { error: "Links must be full http:// or https:// addresses" },
+      { status: 400 }
+    );
   }
 
   const comparison = await prisma.productComparison.findUnique({
@@ -72,12 +96,12 @@ export async function POST(req: NextRequest) {
   const evidence = await prisma.evidence.create({
     data: {
       comparisonId,
-      userId: session.user.id,
+      userId,
       type: type as EvidenceType,
-      title,
-      content,
-      url: typeof url === "string" ? url : undefined,
-      imageUrl: typeof imageUrl === "string" ? imageUrl : undefined,
+      title: cleanTitle,
+      content: cleanContent,
+      url: sourceLink.value ?? undefined,
+      imageUrl: imageLink.value ?? undefined,
     },
     include: {
       user: {

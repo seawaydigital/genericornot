@@ -24,6 +24,13 @@
 - Never run any script against a database in Phases 1–2. `.env` may point at **production**. Database scripts run only in Phase 3, with the owner's confirmation.
 - Commit after each task with the message given. End every commit message with a blank line and `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
+**Pre-launch hardening landed after this plan was written (branch `claude/pre-launch-checklist-112cb7`). Several tasks below (11, 15, 23, 24, 26) show whole-file code written before it; when executing them, keep these and do not delete their tests:**
+- **Every write route authenticates with `requireActiveUser()`** (`src/lib/active-user.ts`), never `getServerSession()` alone. It reads the account from the database, so suspensions (`User.bannedAt`) and deleted accounts take effect immediately instead of when the 30-day token expires. Read-only routes (vote lookups, `visibleTo`) may keep `getServerSession()`. `requireAdmin()` is database-backed too, and returns `{ user }`, not `{ session }`.
+- **Text and link fields are bounded** by `LIMITS` / `parseOptionalLink()` in `src/lib/limits.ts`: product names 200, brand/store 100, evidence title 200 / content 5,000, prices 0–10,000, links http(s) only and ≤ 2,048. Task 23's brand-item fields and Task 24's evidence note need the same treatment; forms mirror the limits with `maxLength`.
+- **JSON-LD is written with `serializeJsonLd()`** (`src/lib/seo.ts`), never `JSON.stringify` — a submitted name containing `</script>` otherwise runs as markup. Task 15's snippet is already updated.
+- **Outdated flags are one row per person** (`OutdatedFlag`, unique on `userId + comparisonId`); `flagCount` is rewritten from that count.
+- Regression tests that must survive: the "rejects a suspended account" cases in the votes, evidence, comparisons and flag route tests; the input-limit suites in the evidence and comparisons tests; `ComparisonPage structured data` in the compare page test.
+
 ---
 
 ## File map
@@ -3343,7 +3350,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getHub } from "@/lib/hub-queries";
 import { rankAlternatives, toAlternativeView } from "@/lib/hub";
-import { brandedName, getHubJsonLd, getHubMetadata } from "@/lib/seo";
+import { brandedName, getHubJsonLd, getHubMetadata, serializeJsonLd } from "@/lib/seo";
 import { ProductIcon } from "@/components/ui/ProductIcon";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HubAlternatives } from "@/components/hub/HubAlternatives";
@@ -3386,7 +3393,7 @@ export default async function BrandItemPage({ params }: PageProps) {
     <div className="min-h-screen">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
       <div className="mx-auto max-w-3xl px-4 md:px-6 py-12 space-y-8">
         <nav aria-label="Breadcrumb">
@@ -6842,6 +6849,9 @@ Every step touches production. Run each only after the owner says yes **to that 
 
 - [ ] **L2. Brand item migration (additive)**
   `npx tsx prisma/apply-brand-item-migration.ts` → prints the host, asks to confirm, every step `✓`. The deployed old code ignores the new table and column.
+
+- [ ] **L2b. Moderation migration (additive)**
+  `npx tsx prisma/apply-moderation-migration.ts` → prints the host, asks to confirm, every step `✓`. Adds `User.bannedAt` and the `OutdatedFlag` table; the deployed old code ignores both.
 
 - [ ] **L3. Merge the PR**
   Owner merges into `master`; Vercel deploys. Wait for the deployment to show **Ready**, then check `https://genericornot.com/` loads.

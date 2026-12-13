@@ -1,11 +1,15 @@
 import { prisma } from "@/lib/db";
+import { LIMITS } from "@/lib/limits";
 
 /**
  * Search comparisons using PostgreSQL full-text search (tsvector) with
  * trigram fuzzy matching fallback. Falls back to Prisma `contains` if
  * the searchVector column doesn't exist yet (migration not applied).
  */
-export async function searchComparisons(query: string, page = 1, limit = 20) {
+export async function searchComparisons(rawQuery: string, page = 1, limit = 20) {
+  // Callers are unauthenticated and uncached; bound the work one request can ask for.
+  const query = rawQuery.slice(0, LIMITS.searchQuery);
+
   // Parse "X vs Y" queries (also handles "X vs. Y" with period)
   const vsMatch = query.match(/(.+?)\s+vs\.?\s+(.+)/i);
   const searchTerms = vsMatch

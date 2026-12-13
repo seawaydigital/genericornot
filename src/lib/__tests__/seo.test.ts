@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { getComparisonMetadata, getCategoryMetadata, getComparisonJsonLd } from "../seo";
+import {
+  getComparisonMetadata,
+  getCategoryMetadata,
+  getComparisonJsonLd,
+  serializeJsonLd,
+} from "../seo";
 
 const baseComparison = {
   genericProductName: "Ibuprofen",
@@ -249,5 +254,27 @@ describe("brand name de-duplication", () => {
       nameBrandProductName: "Advil",
     });
     expect(meta.title).toBe("Ad Advil — Generic Alternative | GenericOrNot");
+  });
+});
+
+// Product and brand names come from user submissions and land inside a
+// <script type="application/ld+json"> element. JSON.stringify leaves "<"
+// alone, so a name containing "</script>" would end the element early and
+// the rest of the name would run as markup on every visitor's page.
+describe("serializeJsonLd", () => {
+  const hostile = { name: 'Advil</script><img src=x onerror="alert(1)">' };
+
+  it("cannot be closed early by a submitted name", () => {
+    expect(serializeJsonLd(hostile).toLowerCase()).not.toContain("</script");
+  });
+
+  it("cannot open an HTML comment inside the script element", () => {
+    expect(serializeJsonLd({ name: "<!--" })).not.toContain("<!--");
+  });
+
+  it("parses back to exactly the original data", () => {
+    expect(JSON.parse(serializeJsonLd(hostile))).toEqual({
+      name: 'Advil</script><img src=x onerror="alert(1)">',
+    });
   });
 });

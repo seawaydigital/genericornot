@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, FormEvent } from "react";
+import { LIMITS } from "@/lib/limits";
 import { useSession, signIn } from "next-auth/react";
 import { Button } from "@/components/ui/Button";
 
@@ -98,17 +99,17 @@ export default function SubmitPage() {
           <legend className="text-gray-900 font-semibold px-1">Generic / Store Brand</legend>
           <div>
             <label htmlFor="genericProductName" className="block text-sm text-gray-600 mb-1.5">Product Name <span className="text-red-500">*</span></label>
-            <input id="genericProductName" type="text" value={form.genericProductName} onChange={(e) => setField("genericProductName", e.target.value)} placeholder="e.g. Ibuprofen 200mg" className={inputClasses} required />
+            <input id="genericProductName" type="text" maxLength={LIMITS.productName} value={form.genericProductName} onChange={(e) => setField("genericProductName", e.target.value)} placeholder="e.g. Ibuprofen 200mg" className={inputClasses} required />
             {errors.genericProductName && <p className="text-red-600 text-xs mt-1">{errors.genericProductName}</p>}
           </div>
           <div>
             <label htmlFor="genericBrand" className="block text-sm text-gray-600 mb-1.5">Brand <span className="text-red-500">*</span></label>
-            <input id="genericBrand" type="text" value={form.genericBrand} onChange={(e) => setField("genericBrand", e.target.value)} placeholder="e.g. Kirkland, Up&Up, Equate" className={inputClasses} required />
+            <input id="genericBrand" type="text" maxLength={LIMITS.brandName} value={form.genericBrand} onChange={(e) => setField("genericBrand", e.target.value)} placeholder="e.g. Kirkland, Up&Up, Equate" className={inputClasses} required />
             {errors.genericBrand && <p className="text-red-600 text-xs mt-1">{errors.genericBrand}</p>}
           </div>
           <div>
             <label htmlFor="genericStore" className="block text-sm text-gray-600 mb-1.5">Store <span className="text-red-500">*</span></label>
-            <input id="genericStore" type="text" value={form.genericStore} onChange={(e) => setField("genericStore", e.target.value)} placeholder="e.g. Costco, Target, Walmart" className={inputClasses} required />
+            <input id="genericStore" type="text" maxLength={LIMITS.storeName} value={form.genericStore} onChange={(e) => setField("genericStore", e.target.value)} placeholder="e.g. Costco, Target, Walmart" className={inputClasses} required />
             {errors.genericStore && <p className="text-red-600 text-xs mt-1">{errors.genericStore}</p>}
           </div>
           <div>
@@ -124,12 +125,12 @@ export default function SubmitPage() {
           <legend className="text-gray-900 font-semibold px-1">Name Brand</legend>
           <div>
             <label htmlFor="nameBrandProductName" className="block text-sm text-gray-600 mb-1.5">Product Name <span className="text-red-500">*</span></label>
-            <input id="nameBrandProductName" type="text" value={form.nameBrandProductName} onChange={(e) => setField("nameBrandProductName", e.target.value)} placeholder="e.g. Advil Ibuprofen 200mg" className={inputClasses} required />
+            <input id="nameBrandProductName" type="text" maxLength={LIMITS.productName} value={form.nameBrandProductName} onChange={(e) => setField("nameBrandProductName", e.target.value)} placeholder="e.g. Advil Ibuprofen 200mg" className={inputClasses} required />
             {errors.nameBrandProductName && <p className="text-red-600 text-xs mt-1">{errors.nameBrandProductName}</p>}
           </div>
           <div>
             <label htmlFor="nameBrand" className="block text-sm text-gray-600 mb-1.5">Brand <span className="text-red-500">*</span></label>
-            <input id="nameBrand" type="text" value={form.nameBrand} onChange={(e) => setField("nameBrand", e.target.value)} placeholder="e.g. Advil, Tylenol, Heinz" className={inputClasses} required />
+            <input id="nameBrand" type="text" maxLength={LIMITS.brandName} value={form.nameBrand} onChange={(e) => setField("nameBrand", e.target.value)} placeholder="e.g. Advil, Tylenol, Heinz" className={inputClasses} required />
             {errors.nameBrand && <p className="text-red-600 text-xs mt-1">{errors.nameBrand}</p>}
           </div>
           <div>
@@ -155,11 +156,11 @@ export default function SubmitPage() {
           <p className="text-gray-500 text-sm">Add a note about why you think the generic is or isn&apos;t equivalent.</p>
           <div>
             <label htmlFor="evidenceTitle" className="block text-sm text-gray-600 mb-1.5">Title</label>
-            <input id="evidenceTitle" type="text" value={form.evidenceTitle} onChange={(e) => setField("evidenceTitle", e.target.value)} placeholder="e.g. Same active ingredients" className={inputClasses} />
+            <input id="evidenceTitle" type="text" maxLength={LIMITS.evidenceTitle} value={form.evidenceTitle} onChange={(e) => setField("evidenceTitle", e.target.value)} placeholder="e.g. Same active ingredients" className={inputClasses} />
           </div>
           <div>
             <label htmlFor="evidenceContent" className="block text-sm text-gray-600 mb-1.5">Details</label>
-            <textarea id="evidenceContent" value={form.evidenceContent} onChange={(e) => setField("evidenceContent", e.target.value)} placeholder="Describe your evidence or experience..." rows={4} className={`${inputClasses} resize-y`} />
+            <textarea id="evidenceContent" maxLength={LIMITS.evidenceContent} value={form.evidenceContent} onChange={(e) => setField("evidenceContent", e.target.value)} placeholder="Describe your evidence or experience..." rows={4} className={`${inputClasses} resize-y`} />
           </div>
         </fieldset>
 

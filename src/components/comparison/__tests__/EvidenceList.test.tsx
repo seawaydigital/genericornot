@@ -71,6 +71,15 @@ describe("EvidenceList", () => {
     expect(link).toHaveAttribute("href", "https://example.com");
   });
 
+  // Contributor links are a spam magnet. "ugc" + "nofollow" tells search
+  // engines they are not the site's endorsement, so posting them earns nothing.
+  it("marks contributor links as user-generated and unendorsed", () => {
+    render(<EvidenceList evidence={[makeEvidence({ url: "https://example.com" })]} />);
+
+    const rel = screen.getByRole("link", { name: /view source/i }).getAttribute("rel") ?? "";
+    expect(rel.split(/\s+/)).toEqual(expect.arrayContaining(["nofollow", "ugc", "noopener"]));
+  });
+
   it("does not render link when url is null", () => {
     const evidence = [makeEvidence({ url: null })];
     render(<EvidenceList evidence={evidence} />);

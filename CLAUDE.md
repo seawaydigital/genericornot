@@ -10,14 +10,14 @@ Community-driven website where users look up, vote on, and contribute evidence a
 
 ## Tech Stack
 
-- **Framework:** Next.js 16.2.2 (App Router) with TypeScript
+- **Framework:** Next.js 16.4.3 (App Router) with TypeScript
 - **Database:** Neon PostgreSQL (serverless, free tier, project "GenericOrNot", US East 2 Ohio)
 - **ORM:** Prisma v7 (uses `@prisma/adapter-neon` driver adapter, config in `prisma.config.ts`)
 - **Auth:** NextAuth.js v4 with Google OAuth + Facebook OAuth + @auth/prisma-adapter v2
 - **Styling:** Tailwind CSS v4
 - **Brand Logos:** logo.dev API (free tier 500K req/month, token in `NEXT_PUBLIC_LOGO_DEV_TOKEN`)
 - **Hosting:** Vercel (auto-deploys from GitHub master branch)
-- **Testing:** Vitest 4.1.2 + React Testing Library + happy-dom (505 tests passing)
+- **Testing:** Vitest 4.1.2 + React Testing Library + happy-dom (617 tests passing)
 - **Search:** PostgreSQL full-text search (tsvector + trigram) — migration applied, 100 rows indexed. Falls back to Prisma `contains` if tsvector unavailable.
 
 ## Visual Design
@@ -40,10 +40,12 @@ src/
       auth/[...nextauth]/ # Auth endpoints (Google + Facebook OAuth)
       votes/              # Vote API (cast/change vote, recompute verdict)
       comparisons/        # Comparison CRUD (GET list/single, POST create)
-      comparisons/[slug]/flag/ # Flag comparison as outdated
+      comparisons/[slug]/flag/ # Flag comparison as outdated (one OutdatedFlag row per person)
       evidence/           # Evidence submission (GET/POST)
       search/             # Search API
       admin/              # Admin actions (approve/reject pending submissions)
+      admin/evidence/[id]/ # DELETE a piece of evidence (moderation)
+      admin/users/[id]/   # PATCH { banned, removeEvidence? } — suspend / reinstate an account
       categories/         # GET categories list
     auth/
       signin/             # Custom sign-in page (Google + Facebook)
@@ -73,7 +75,7 @@ src/
                           # EvidenceList, EvidenceForm, FreshnessIndicator, FlagOutdatedButton
     category/             # CategoryGrid, CategoryFilter
     home/                 # TrendingSection, RecentActivity
-    admin/                # SubmissionQueue
+    admin/                # SubmissionQueue, ModerationPanel (recent evidence, suspensions)
     ui/                   # Badge, Button, Card, EmptyState, ProductIcon, Skeleton
   lib/
     db.ts                 # Prisma client singleton (PrismaNeon adapter)
@@ -86,12 +88,16 @@ src/
     search.ts             # Search: tsvector full-text with trigram fallback → Prisma contains fallback
     slug.ts               # Slug generation with collision handling
     rate-limit.ts         # Rate limiting (in-memory sliding window, per API route)
-    admin.ts              # requireAdmin() helper
-    seo.ts                # SEO metadata helpers (brand-first titles, JSON-LD)
+    active-user.ts        # requireActiveUser() — DB-backed auth for every write route
+    admin.ts              # requireAdmin() — DB role check (built on requireActiveUser)
+    limits.ts             # LIMITS + isSafeHttpUrl/parseOptionalLink for user input
+    seo.ts                # SEO metadata helpers (brand-first titles, JSON-LD, serializeJsonLd)
     brand-logos.ts        # Brand-to-domain mapping for logo.dev API (75+ brands)
   prisma/
     schema.prisma         # Database schema (all models + enums + searchVector tsvector field)
     seed.ts               # Seed data (120 comparisons: 100 US + 20 Canadian, uses PrismaNeon adapter)
+    seed-guard.ts         # checkSeedTarget() — the seed refuses non-local hosts unless confirmed
+    apply-moderation-migration.ts # Additive prod migration: User.bannedAt + OutdatedFlag
     apply-search-migration.ts  # Script to apply full-text search indexes (run with npx tsx)
     search_vector_migration_backup/ # Raw SQL for tsvector migration
   test/
@@ -107,7 +113,8 @@ src/
 - **FdaDrug** — FDA Orange Book reference table, one row per approved product. **No relation to ProductComparison**: a comparison is a brand↔molecule pair and resolves *many* FdaDrug rows by normalised `activeIngredient` (every strength, form, and applicant)
 - **Vote** — one per user per comparison (upsert), triggers verdict recomputation
 - **Evidence** — user-submitted proof with confidence tier (CONFIRMED/COMMUNITY/UNVERIFIED)
-- **User** — Google or Facebook OAuth, auto-generated username, USER or ADMIN role. Same email across providers = same account (allowDangerousEmailAccountLinking: true on all providers)
+- **OutdatedFlag** — one row per user per comparison flagged as outdated (unique on `userId + comparisonId`); `ProductComparison.flagCount` is rewritten from its count
+- **User** — Google or Facebook OAuth, auto-generated username, USER or ADMIN role, `bannedAt` (set when an admin suspends the account). Same email across providers = same account (allowDangerousEmailAccountLinking: true on all providers)
 - **Category** — flat list with emoji icons and comparison counts (8 categories)
 - **Account/Session/VerificationToken** — NextAuth adapter tables
 
@@ -177,6 +184,26 @@ make list queries sortable and are never trusted for display — the comparison
 page recomputes from real `Vote` rows via `tallyVotes()`. No `aggregateRating`
 is ever emitted in JSON-LD.
 
+### Write paths and moderation — read before adding a route
+
+- **Authenticate writes with `requireActiveUser()`** (`src/lib/active-user.ts`), never
+  `getServerSession()` alone. Sessions are 30-day JWTs, so the token cannot reflect a
+  suspension (`User.bannedAt`), a role change, or a deleted account; this helper reads
+  the account from the database on every write. `requireAdmin()` is built on it and
+  checks the database role, not the token's.
+- **Bound every user-supplied field** with `LIMITS` from `src/lib/limits.ts`, and accept
+  links only through `parseOptionalLink()` (absolute http(s), ≤ 2,048 chars; blank = none).
+  Forms mirror the limits with `maxLength`. Evidence publishes immediately, so these are
+  the only gate before content goes live.
+- **Never `JSON.stringify` into a `<script>`.** Use `serializeJsonLd()` (`src/lib/seo.ts`):
+  submitted names reach JSON-LD verbatim, and a raw `</script>` ends the element.
+- **Outdated flags are one row per person** (`OutdatedFlag`); `flagCount` is rewritten
+  from that count, so the three-flag threshold counts people, not clicks.
+- **Moderation lives on `/admin`**: recent evidence (delete, or suspend the author with
+  an option to remove everything they posted) and suspended accounts (reinstate).
+  Admins cannot be suspended — demote first.
+- Contributor links render with `rel="nofollow ugc"`.
+
 ### Verdict Computation (`src/lib/verdict.ts`)
 - `tallyVotes(votes)` — the only supported way to derive counts from Vote rows
 - PENDING: < 5 votes
@@ -245,11 +272,12 @@ Color tokens: `--background: #fafaf8`, `--navy: #0d1b4a`, `--navy-light: #1e3a7a
 
 ```bash
 npm run dev          # Start dev server (port 3000)
-npm test             # Run Vitest tests (505 tests)
+npm test             # Run Vitest tests (617 tests)
 npm run test:watch   # Watch mode
 npm run build        # Build (includes prisma generate)
 npx prisma db push   # Push schema to database
-npx prisma db seed   # Seed database (120 comparisons: 100 US + 20 Canadian)
+npx prisma db seed   # Seed database — DELETES EVERY ROW FIRST (users, votes, evidence).
+                     # Refuses any non-local host unless SEED_CONFIRM_HOST=<that host> is set.
 npx prisma studio    # Visual DB browser
 npx prisma generate  # Regenerate Prisma client
 npx tsx prisma/apply-search-migration.ts  # Apply full-text search indexes
@@ -281,7 +309,13 @@ npx tsx scripts/generate-drug-pages.ts --limit 300
 npx tsx prisma/apply-equivalence-migration.ts
 ```
 
-**Launch order:** `apply-equivalence-migration.ts` → deploy →
+```bash
+# Additive moderation schema (User.bannedAt + OutdatedFlag table). Safe while the
+# old code is still deployed; run it before deploying code that reads either.
+npx tsx prisma/apply-moderation-migration.ts
+```
+
+**Launch order:** `apply-equivalence-migration.ts` → `apply-moderation-migration.ts` → deploy →
 `npx prisma db push` (drops `fdaGenericDrugId`) → `fix-integrity.ts --apply`
 → `generate-drug-pages.ts --apply` → submit sitemap. The Orange Book import
 has already been run on production (48,083 `FdaDrug` rows as of 2026-09-12).
@@ -388,7 +422,7 @@ See `.env.example` for required variables:
 ## Conventions
 
 - Tests colocated in `__tests__/` directories next to source
-- All 505 tests must pass before pushing; `npx tsc --noEmit` and `npx eslint src --max-warnings=0` must be clean
+- All 617 tests must pass before pushing; `npx tsc --noEmit` and `npx eslint src --max-warnings=0` must be clean
 - All new comparisons start as PENDING, require admin approval
 - One vote per user per comparison (upsert pattern)
 - Slugs auto-generated from product names with collision suffix

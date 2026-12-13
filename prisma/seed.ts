@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { PrismaClient, ComparisonStatus, EvidenceType, EvidenceConfidence, UserRole } from "@prisma/client";
 import { PrismaNeon } from "@prisma/adapter-neon";
+import { checkSeedTarget } from "./seed-guard";
 
 const adapter = new PrismaNeon({ connectionString: process.env.DATABASE_URL! });
 const prisma = new PrismaClient({ adapter });
@@ -15,7 +16,13 @@ const prisma = new PrismaClient({ adapter });
 // must exist behind it.
 
 async function main() {
-  console.log("Seeding database...");
+  const target = checkSeedTarget(process.env.DATABASE_URL, process.env.SEED_CONFIRM_HOST);
+  if (!target.ok) {
+    console.error(target.reason);
+    process.exit(1);
+  }
+
+  console.log(`Seeding database at ${target.host}...`);
 
   // Step 1: Clear existing data in correct FK order
   await prisma.evidence.deleteMany();

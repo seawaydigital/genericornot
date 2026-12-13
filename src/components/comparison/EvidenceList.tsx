@@ -122,7 +122,8 @@ export function EvidenceList({ evidence }: EvidenceListProps) {
                 <a
                   href={entry.url}
                   target="_blank"
-                  rel="noopener noreferrer"
+                  // Contributor-supplied: not the site's endorsement.
+                  rel="nofollow ugc noopener noreferrer"
                   className="inline-block mt-2 text-[#0d1b4a] hover:text-[#1e3a7a] text-xs transition-colors"
                 >
                   View source &rarr;

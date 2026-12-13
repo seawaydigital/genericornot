@@ -182,3 +182,24 @@ describe("EvidenceForm", () => {
     expect(screen.getByText("Add Evidence")).toBeInTheDocument();
   });
 });
+
+// The API rejects anything longer (src/lib/limits.ts); the form should stop
+// people while they type instead of failing their submission.
+describe("EvidenceForm field limits", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mockUseSession.mockReturnValue({
+      data: { user: { id: "user-1", name: "Test User", role: "USER", username: "test-123" }, expires: "2099-01-01" },
+      status: "authenticated",
+      update: vi.fn(),
+    });
+  });
+
+  it("caps each field at the length the API accepts", () => {
+    render(<EvidenceForm comparisonId="cmp-1" />);
+
+    expect(screen.getByLabelText(/title/i)).toHaveAttribute("maxLength", "200");
+    expect(screen.getByLabelText(/content/i)).toHaveAttribute("maxLength", "5000");
+    expect(screen.getByLabelText(/url/i)).toHaveAttribute("maxLength", "2048");
+  });
+});

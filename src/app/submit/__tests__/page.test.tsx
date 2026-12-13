@@ -89,3 +89,41 @@ describe("SubmitPage", () => {
     expect(screen.getByRole("button", { name: /submit for review/i })).toBeInTheDocument();
   });
 });
+
+// The API rejects anything longer (src/lib/limits.ts); the form should stop
+// people while they type instead of failing their submission.
+describe("SubmitPage field limits", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ categories: [] }) })
+    );
+    mockUseSession.mockReturnValue({
+      data: {
+        user: { id: "user-1", name: "Test User", email: "test@example.com", role: "USER", username: "test-123" },
+        expires: "2099-01-01",
+      },
+      status: "authenticated",
+      update: vi.fn(),
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["genericProductName", "200"],
+    ["nameBrandProductName", "200"],
+    ["genericBrand", "100"],
+    ["nameBrand", "100"],
+    ["genericStore", "100"],
+    ["evidenceTitle", "200"],
+    ["evidenceContent", "5000"],
+  ])("caps %s at %s characters", (id, max) => {
+    render(<SubmitPage />);
+
+    expect(document.getElementById(id)).toHaveAttribute("maxLength", max);
+  });
+});

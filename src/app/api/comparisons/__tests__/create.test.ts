@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prismaMock } from "@/test/mock-prisma";
-import { makeComparison } from "@/test/fixtures";
+import { makeComparison, makeSession, makeUser } from "@/test/fixtures";
 import { NextRequest } from "next/server";
 
 vi.mock("next-auth", () => ({
@@ -66,6 +66,7 @@ const mockCreatedComparison = {
 describe("POST /api/comparisons", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prismaMock.user.findUnique.mockResolvedValue(makeUser({ id: "user-1" }));
   });
 
   it("returns 401 when not authenticated", async () => {
@@ -256,5 +257,70 @@ describe("POST /api/comparisons", () => {
         }),
       })
     );
+  });
+});
+
+describe("POST /api/comparisons input limits", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetServerSession.mockResolvedValue(makeSession({ id: "user-1" }));
+    prismaMock.user.findUnique.mockResolvedValue(makeUser({ id: "user-1" }));
+    prismaMock.productComparison.findFirst.mockResolvedValue(null);
+    prismaMock.productComparison.create.mockResolvedValue(mockCreatedComparison);
+  });
+
+  it.each([
+    ["genericProductName", 200],
+    ["nameBrandProductName", 200],
+    ["genericBrand", 100],
+    ["nameBrand", 100],
+    ["genericStore", 100],
+  ])("rejects %s longer than %i characters", async (field, max) => {
+    const res = await POST(makePostRequest({ ...validBody, [field]: "x".repeat(max + 1) }));
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.errors).toHaveProperty(field);
+    expect(prismaMock.productComparison.create).not.toHaveBeenCalled();
+  });
+
+  it("accepts a product name of exactly 200 characters", async () => {
+    const res = await POST(makePostRequest({ ...validBody, genericProductName: "x".repeat(200) }));
+
+    expect(res.status).toBe(201);
+  });
+
+  it("rejects a negative price", async () => {
+    const res = await POST(makePostRequest({ ...validBody, genericPrice: -1 }));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).errors).toHaveProperty("genericPrice");
+  });
+
+  it("rejects an implausibly large price", async () => {
+    const res = await POST(makePostRequest({ ...validBody, nameBrandPrice: 1e9 }));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).errors).toHaveProperty("nameBrandPrice");
+  });
+
+  it("rejects an image link that is not http(s)", async () => {
+    const res = await POST(
+      makePostRequest({ ...validBody, genericImageUrl: "javascript:alert(1)" })
+    );
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).errors).toHaveProperty("genericImageUrl");
+  });
+
+  it("rejects a suspended account", async () => {
+    prismaMock.user.findUnique.mockResolvedValue(
+      makeUser({ id: "user-1", bannedAt: new Date("2026-10-20T12:00:00Z") })
+    );
+
+    const res = await POST(makePostRequest(validBody));
+
+    expect(res.status).toBe(403);
+    expect(prismaMock.productComparison.create).not.toHaveBeenCalled();
   });
 });

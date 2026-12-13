@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { computeSavings, computeVerdict, tallyVotes } from "@/lib/verdict";
 import { resolveEquivalence } from "@/lib/equivalence";
-import { getComparisonMetadata, getComparisonJsonLd } from "@/lib/seo";
+import { getComparisonMetadata, getComparisonJsonLd, serializeJsonLd } from "@/lib/seo";
 import { EquivalenceSignal } from "@/components/comparison/EquivalenceSignal";
 import { ClinicalCaution, MedicalDisclaimer } from "@/components/comparison/ClinicalCaution";
 import { BrandHero } from "@/components/comparison/BrandHero";
@@ -173,7 +173,7 @@ export default async function ComparisonPage({ params }: PageProps) {
     <div className="min-h-screen">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
       <div className="mx-auto max-w-6xl px-4 md:px-6 py-12">
         <nav aria-label="Breadcrumb" className="mb-6">
